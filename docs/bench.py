@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zipfile
 
-KIT = "72572685af22d5b9b4c2068f48632e87a9b9df8b23a7fbd5881c085a9e80a8f5"
+KIT = "76887817d0c9939d3955c77238380efcdee3af5ff3c0e60223731e38acd8cc23"
 NATIVE = "31e30f23ce7f643f84c471bc62593c1d5161c53a946db5c8ed3013fdef7d2444"
 
 

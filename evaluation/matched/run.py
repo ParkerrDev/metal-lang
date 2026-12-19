@@ -170,6 +170,14 @@ def protocol(edition=EDITION):
             manifest["scripts"][name] = sha((HERE / name).read_bytes())
         manifest["scripts"][PEAK.name] = sha(PEAK.read_bytes())
         manifest["memory"] = "exact peak from VmHWM at exit, one untimed launch per trial"
+    if edition in (5, 6, 7, 8):
+        manifest["scripts"]["omega.py"] = "1827be28e67ae862476b0615a075910891c7a070f691a6cfcbc4db6b560ebdda"
+    if edition == 8:
+        # Edition 8 collector at 6b8b66f8.
+        manifest["scripts"].update({
+            "run.py": "966793cd3a3fe5feee71e570a60ef49ddabfecb5561e09a8758ea589b9f7a4a7",
+            "toolchains.py": "15d2219fd3e6a79c3a4a2731d8a676efa4373e8c25240d146eed1b510679ecba",
+        })
     return manifest
 
 
