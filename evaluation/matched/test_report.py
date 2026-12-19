@@ -171,6 +171,30 @@ class Design(unittest.TestCase):
         for pin in (omega.ARCHIVE, omega.COMMIT, koru.COMMIT, koru.TARGET, koru.ZIG, koru.VERSION):
             self.assertIn(pin, notes)
 
+    def test_omega_edition9_port(self):
+        """Edition 9 prepares Omega 4c2401362 with binary-search dispatch; Editions 5-8 stay pinned."""
+        from . import omega
+        from .toolchains import files, plan
+
+        ed8 = omega.source(edition=8)
+        ed9 = omega.source(edition=9)
+        self.assertEqual(ed8, omega.source())
+        self.assertEqual(files("Omega"), {"Suite.om": ed8})
+        self.assertEqual(files("Omega", 8), {"Suite.om": ed8})
+        self.assertEqual(files("Omega", 9), {"Suite.om": ed9})
+        self.assertNotEqual(ed9, ed8)
+        self.assertIn("if lt k 48", ed9)
+        self.assertNotIn("if lt k 48", ed8)
+        chunks = omega.kernels()
+        self.assertEqual(list(chunks), list(TASKS))
+        for task in TASKS:
+            with self.subTest(task=task):
+                self.assertEqual(ed9.count(chunks[task]), 1)
+        self.assertNotEqual(plan("Omega", 9)["sources"], plan("Omega", 8)["sources"])
+        self.assertEqual(plan("Omega", 8)["sources"], plan("Omega")["sources"])
+        self.assertTrue(omega.NEXT_COMMIT.startswith(omega.NEXT_VERSION))
+        self.assertRegex(omega.NEXT_COMPILER, r"^[a-f0-9]{64}$")
+
     def test_metal_short_port(self):
         """Edition 8 measures short procedures. Earlier editions keep the port they measured."""
         import subprocess
