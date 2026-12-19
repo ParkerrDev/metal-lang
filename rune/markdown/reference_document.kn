@@ -1,0 +1,380 @@
+  # Only call for an opening bracket. Prefix removal and tab expansion
+  # preserve the source position even in a compacted item quote.
+  proc md_task_source(at) {
+    if at>=md_tab_begin && at<md_tab_end {
+      return load32(md_bracket_origin,4*(at-md_tab_begin));
+    }
+    return at;
+  }
+
+  # Each definition owns its target for the entire document. Inline targets
+  # can reuse the rest of md_urls on every paragraph.
+  proc md_refs_begin(room) {
+    while md_ref_count>0 {
+      md_ref_count=md_ref_count-1;
+      md_slots[md_refs[md_ref_count].slot]=0;
+    }
+    md_ref_bytes=0;
+    md_url_end=0;
+    md_ref_room=room;
+    return 0;
+  }
+
+  proc md_define(first,url_,end_,title,until) {
+    let slot=md_slot();
+    if md_slots[slot]!=0 { return 0; }
+    let i=md_ref_count;
+    var start=0;
+    if i>0 { start=md_refs[i-1].start+md_refs[i-1].size; }
+    if i>=len(md_refs) || start+md_key_size>len(md_keys) { return 0; }
+    var j=0;
+    while j<md_key_size {
+      md_keys[start+j]=md_key[j];
+      j=j+1;
+    }
+    var url=url_;
+    var limit=end_;
+    if ar[url]==60 { url=url+1; limit=limit-1; }
+    md_refs[i].start=start;
+    md_refs[i].size=md_key_size;
+    md_refs[i].slot=slot;
+    md_refs[i].url=md_ref_bytes;
+    md_ref_bytes=md_target(first,url,limit);
+    md_refs[i].limit=md_ref_bytes;
+    md_ref_bytes=md_title_bytes(first,title,until,1);
+    md_refs[i].title_end=md_ref_bytes;
+    md_slots[slot]=i+1;
+    md_ref_count=i+1;
+    return 0;
+  }
+
+  proc md_line_tail(p,e) {
+    let q=md_trim_left(p,e);
+    if q==e || ar[q]==10 || ar[q]==13 { return md_after_line(q,e); }
+    return -1;
+  }
+
+  proc md_definition(first,e,collect) {
+    let colon=md_label(first,e);
+    if colon<0 || colon>=e || ar[colon]!=58 { return -1; }
+    let url=md_link_separator(colon+1,e);
+    let limit=md_destination(url,e);
+    if limit<=url { return -1; }
+    var stop=md_line_tail(limit,e);
+    let q=md_link_separator(limit,e);
+    var until=q+1;
+    if q>limit && q<e {
+      let after=md_title(q,e);
+      if after>=0 {
+        let tail=md_line_tail(after,e);
+        if tail>=0 { stop=tail; until=after-1; }
+      }
+    }
+    if stop>=0 && collect==1 { md_define(first,url,limit,q+1,until); }
+    return stop;
+  }
+
+  proc md_prefix_defs(start,e,collect) {
+    md_link_budget=64*(e-start);
+    var p=start;
+    while p<e {
+      let first=md_spaces(p,e);
+      if first-p==4 || first==e || ar[first]!=91 { return p; }
+      let stop=md_definition(first,e,collect);
+      if stop<0 { return p; }
+      p=stop;
+    }
+    return p;
+  }
+
+  # Only a setext heading has another line after the heading text.
+  # An ATX heading such as "# [x]: value" cannot define a reference.
+  proc md_heading_defs(collect) {
+    var next=md_source;
+    if md_depth>0 { next=md_read; }
+    let line=md_after_line(md_eol(md_stop,next),next);
+    if line>=next { return 0; }
+    md_start=md_prefix_defs(md_start,md_stop,collect);
+    if md_start==md_stop {
+      md_start=md_trim_left(line,next);
+      md_stop=md_eol(md_start,next);
+      md_kind=1;
+      if md_rule(md_start,md_stop)==1 { md_kind=4; }
+      md_level=0;
+    }
+    return 0;
+  }
+
+  proc md_resume_list(p) {
+    md_list_limit=md_count+1;
+    let resume=md_list_tail(p,md_input_end);
+    if md_depth==0 { md_source=resume; } else { md_read=resume; }
+    return 0;
+  }
+
+  # Definitions can expose a new table header in a prose row. An
+  # outdented tail that looked like lazy prose resumes in the outer scan.
+  proc md_defined_table(i,start,stop) {
+    let first=md_trim_left(start,stop);
+    let column=md_items[i].column;
+    let indent=md_columns_before(start,first);
+    if indent<column || indent>=column+4 { return 0; }
+    let next=md_table_scan(first,md_eol(first,stop),stop,column);
+    if next<0 { return 0; }
+    md_items[i].start=first;
+    md_items[i].stop=next;
+    md_items[i].block=9;
+    if next<stop {
+      # Discard speculative siblings. Only the active ancestors can
+      # have group endpoints pointing into the discarded suffix.
+      md_count=i+1;
+      var owner=md_owner(i);
+      while owner>=0 {
+        md_items[md_items[owner].group].last=owner;
+        owner=md_items[owner].parent;
+      }
+      md_resume_list(next);
+    }
+    return 0;
+  }
+
+  # A list underline after nothing but definitions stands on its own.
+  # Keep the item's owner, task state and ordinal when changing its block.
+  proc md_item_defs(i,collect) {
+    let stop=md_items[i].stop;
+    let original=md_items[i].start;
+    let start=md_prefix_defs(original,stop,collect);
+    md_items[i].start=start;
+    if md_items[i].block==0 {
+      if start>original && start<stop { return md_defined_table(i,start,stop); }
+      return 0;
+    }
+    if start<stop {
+      md_items[i].start=md_trim_left(start,stop);
+      return 0;
+    }
+    let line=md_after_line(md_eol(stop,md_stop),md_stop);
+    let q=md_trim_left(line,md_stop);
+    let e=md_eol(q,md_stop);
+    md_items[i].start=q;
+    md_items[i].stop=e;
+    md_items[i].extra=0;
+    md_items[i].block=0;
+    if q<e && md_rule(q,e)==1 { md_items[i].block=8; }
+    return 0;
+  }
+
+  # Root lists append to quote scratch. A list already in a projection
+  # compacts its own slice toward the left, never touching source bytes.
+  proc md_project_item(i) {
+    md_item_opener[i]=md_items[i].stop;
+    let first=md_items[i].start;
+    let stop=md_items[i].stop;
+    var dest=md_dest;
+    if md_depth>0 || md_floor>0 {
+      dest=first;
+      # A tab after the first marker can leave three spaces. Reclaim
+      # one byte of item padding so the write never passes the read.
+      if ar[first]==62 { dest=first-1; }
+    }
+    else {
+      if md_tab_end!=dest { md_tab_begin=dest; }
+    }
+    md_items[i].start=dest;
+    md_quote_reset();
+    var p=first;
+    while p<stop {
+      let e=md_eol(p,stop);
+      let body=md_item_prefix(p,e,first,md_items[i].column,md_item_depth[i]);
+      # A one-line child already occupies one contiguous slice of the
+      # parent projection. Its tab offsets are valid without a copy.
+      if md_floor>0 && p==first && md_prefix_rest==0 && md_after_line(e,stop)==stop {
+        md_items[i].start=body;
+        return 0;
+      }
+      md_line_until=0;
+      let next=md_quote_next(body,e,stop,md_item_depth[i]);
+      if md_prefix_rest+next-body>len(ar)-dest { fail("Markdown item quote storage full"); }
+      if dest>md_items[i].start && body>p && body<next && ar[dest-1]==13 && ar[body]==10 {
+        ar[dest-1]=10;
+      }
+      if (md_depth>0 || md_floor>0) && dest+md_prefix_rest>body { fail("overlapping Markdown item quote"); }
+      var rest=md_prefix_rest;
+      while rest>0 { ar[dest]=32; dest=dest+1; rest=rest-1; }
+      let content=md_trim_left(body,next);
+      var at=body;
+      var column=md_prefix_columns+md_prefix_rest;
+      while at<next {
+        if ar[at]==9 {
+          var width=4-column%4;
+          if at>=md_tab_begin && at<md_tab_end { width=md_tab_width[at-md_tab_begin]; }
+          md_tab_width[dest-md_tab_begin]=width;
+          column=column+width;
+        } else {
+          var tag=0;
+          if at==content && (md_prefix_depth<md_item_depth[i] || md_lazy_byte(at)==1) { tag=5; }
+          md_tab_width[dest-md_tab_begin]=tag;
+          column=column+1;
+        }
+        if ar[at]==91 {
+          let original_ = md_task_source(at);
+          store32(md_bracket_origin,4*(dest-md_tab_begin),original_);
+        }
+        ar[dest]=ar[at];
+        at=at+1;
+        dest=dest+1;
+      }
+      p=next;
+    }
+    if md_depth==0 && md_floor==0 {
+      md_dest=dest;
+      md_read=dest;
+      md_tab_end=dest;
+    }
+    md_items[i].stop=dest;
+    return 0;
+  }
+
+  # Reserve the outer rows while an inner list uses the rest of md_items.
+  # The caller restores its list bounds after visiting the segment.
+  proc md_inside_next(p,end,outer,collect) {
+    let limit=md_list_limit;
+    let input_end=md_input_end;
+    let miss=md_bracket_miss;
+    md_floor=outer;
+    md_list_limit=0;
+    md_bracket_miss=0;
+    let next=md_scan_next(p,end);
+    if next<=p || next>end { fail("invalid Markdown item quote cursor"); }
+    if md_kind==1 {
+      md_start=md_prefix_defs(md_start,md_stop,collect);
+      md_start=md_trim_left(md_start,md_stop);
+      md_stop=md_trim_right(md_start,md_stop);
+      if md_start==md_stop { md_kind=0; }
+    }
+    if md_kind==6 { md_kind=1; }
+    md_list_limit=limit;
+    md_input_end=input_end;
+    md_bracket_miss=miss;
+    return next;
+  }
+
+  # A projected item quote can contain a list with quotes of its own.
+  # Suspend the owning list below md_floor until its child finishes.
+  proc md_walk_push(i,level) {
+    md_walk_level=level;
+    md_walk_row[level]=i;
+    let first=md_items[i].start;
+    md_walk_pos[level]=first;
+    # Alternating list and quote prefixes share the same line ending.
+    # Reuse it until a projection moves bytes or the walk finishes.
+    md_line_until=md_eol(first,md_items[i].stop);
+    md_line_from=first;
+    md_walk_base[level]=md_count;
+    md_floor=md_count;
+    return 0;
+  }
+
+  proc md_walk_begin(i) {
+    md_walk_start=md_start;
+    md_walk_stop=md_stop;
+    md_walk_saved=0;
+    return md_walk_push(i,0);
+  }
+
+  # Keep one copy of the root projection, regardless of nesting depth.
+  # Nested projections compact in place. Restore the original projection
+  # so a second visitor can independently replay the same block.
+  proc md_walk_copy(restore) {
+    let root=md_walk_row[0];
+    let start=md_items[root].start;
+    let size_=md_items[root].stop-start;
+    let offset=start-md_tab_begin;
+    if restore==0 {
+      copybytes(md_walk_text,0,ar,start,size_);
+      copybytes(md_walk_tabs,0,md_tab_width,offset,size_);
+      copybytes(md_walk_origins,0,md_bracket_origin,4*offset,4*size_);
+      md_walk_saved=1;
+    } else {
+      copybytes(ar,start,md_walk_text,0,size_);
+      copybytes(md_tab_width,offset,md_walk_tabs,0,size_);
+      copybytes(md_bracket_origin,4*offset,md_walk_origins,0,4*size_);
+    }
+    return 0;
+  }
+
+  proc md_walk_done() {
+    md_line_until=0;
+    if md_walk_saved==1 { md_walk_copy(1); }
+    md_walk_level=0;
+    md_floor=0;
+    md_count=md_walk_base[0];
+    md_start=md_walk_start;
+    md_stop=md_walk_stop;
+    md_kind=5;
+    md_indent=0;
+    md_level=0;
+    return 0;
+  }
+
+  # Events are block, list open, list close, leaf, quote open, quote
+  # close. Depth-first order preserves the first definition of a label.
+  proc md_walk_next(collect) {
+    let level=md_walk_level;
+    if md_count>md_floor {
+      let i=md_walk_index[level];
+      if i==md_count { md_count=md_floor; return 3; }
+      md_walk_index[level]=i+1;
+      if md_items[i].block==10 {
+        if md_walk_saved==0 { md_walk_copy(0); }
+        md_project_item(i);
+        md_walk_push(i,level+1);
+        return 5;
+      }
+      if md_items[i].block==0 {
+        md_items[i].start=md_prefix_defs(md_items[i].start,md_items[i].stop,collect);
+      }
+      return 4;
+    }
+    let end=md_items[md_walk_row[level]].stop;
+    let p=md_walk_pos[level];
+    if p==end {
+      if level==0 { return 0; }
+      md_walk_level=level-1;
+      md_floor=md_walk_base[level-1];
+      return 6;
+    }
+    md_walk_pos[level]=md_inside_next(p,end,md_floor,collect);
+    if md_kind==5 { md_walk_index[level]=md_floor; return 2; }
+    return 1;
+  }
+
+  proc md_item_quote_defs(i,collect) {
+    md_project_item(i);
+    if collect==0 { return 0; }
+    md_walk_begin(i);
+    while md_walk_next(1)!=0 { }
+    return md_walk_done();
+  }
+
+  proc md_ref_step(collect) {
+    md_list_limit=2;
+    if md_step()==0 { md_list_limit=0; return 0; }
+    if md_kind==1 {
+      md_start=md_prefix_defs(md_start,md_stop,collect);
+      if md_start==md_stop { md_kind=0; }
+    }
+    if md_kind==3 { md_heading_defs(collect); }
+    if md_kind==5 {
+      var i=0;
+      while i<md_count {
+        if i+1==md_count && md_list_limit<0 { md_resume_list(md_stop); }
+        let kind=md_items[i].block;
+        if kind==10 { md_item_quote_defs(i,collect); }
+        if kind==0 || (kind<=2 && md_items[i].extra==1) { md_item_defs(i,collect); }
+        i=i+1;
+      }
+    }
+    md_list_limit=0;
+    return 1;
+  }

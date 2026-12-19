@@ -1,0 +1,8 @@
+  words ann_ids[16];
+  words ann_size[2];
+  var ann_current;
+  var ann_kind;
+  var ann_said;
+  var ann_at;
+  var ann_done;
+  var ann_sealed;

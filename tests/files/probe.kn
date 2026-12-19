@@ -5,6 +5,7 @@
 #   c PATH HOW PERM   create         s FD OFFSET WHENCE   seek
 #   y FD              sync           l FD HOW              lock
 #   r FD SIZE         resize         n FROM TO             rename
+#   d PATH            rmdir
 #   u PATH            unlink         m PATH PERM           mkdir
 #   w FD DATA         write          g FD COUNT            read (count hex)
 #   x FD              close          o PATH                open read-only
@@ -106,6 +107,11 @@ task {
     try unlink(a, n) else { return 0 - errno(); }
     return 0;
   }
+  proc rmdir_case() {
+    let n = field(0);
+    try rmdir(a, n) else { return 0 - errno(); }
+    return 0;
+  }
   proc mkdir_case() {
     let n = field(0);
     let perm = num();
@@ -153,6 +159,7 @@ task {
     if op == 114 { show(resize_case()); }
     if op == 110 { show(rename_case()); }
     if op == 117 { show(unlink_case()); }
+    if op == 100 { show(rmdir_case()); }
     if op == 109 { show(mkdir_case()); }
     if op == 119 { show(write_case()); }
     if op == 120 { show(close_case()); }

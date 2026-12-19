@@ -1,0 +1,15 @@
+law bounds(limit_,pos_,rtl_,dx_) =
+  0 <= main(0,limit_,pos_,rtl_,dx_) <= min(2147483647,max(0,limit_))
+
+law mirror(limit_,pos_,rtl_) =
+  main(1,limit_,main(1,limit_,pos_,rtl_,0),rtl_,0) ==
+    min(max(0,pos_),min(2147483647,max(0,limit_)))
+
+law still(limit_,pos_,rtl_) =
+  main(0,limit_,pos_,rtl_,0) == main(1,limit_,pos_,0,0)
+
+law reverse(limit_,pos_,dx_) =
+  dx_ < -2147483647 || dx_ > 2147483647 ||
+    main(0,limit_,pos_,1,dx_) == main(0,limit_,pos_,0,0-dx_)
+
+law origin(ramp_) = 0 <= main(3,ramp_,0,0,0) <= 127

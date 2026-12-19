@@ -1,0 +1,47 @@
+include "rune/paint/round_half.kn"
+
+  # Code widths retain binary32 precision until the final packing step.
+  # Tiny positive widths can round to a subnormal or zero.
+  proc md_ramp_half(width_:f32) {
+    if width_>=f32(65504) { return 31743; }
+    return rounded_half(width_,1);
+  }
+
+  # Return a packed binary16 ramp width and seven-bit origin. Invert
+  # smoothstep on the small side to preserve barely visible overflow.
+  proc md_scroll_fade(hidden_,width_:f32,edge_:f32) {
+    if hidden_<=0 || width_<=f32(0) { return 0; }
+    if hidden_>=983040 { return md_ramp_half(width_); }
+    let strength_ = f64(hidden_)/f64(983040);
+    var lo_ = 0;
+    var hi_ = 268435456;
+    var j = 0;
+    while j<28 {
+      let mid_ = (lo_+hi_)/2;
+      let t = f64(mid_)/f64(268435456);
+      if t*t*(f64(3)-f64(2)*t) < strength_ { lo_ = mid_; }
+      else { hi_ = mid_; }
+      j = j+1;
+    }
+    var fraction_ = f32(hi_)/f32(268435456);
+    if fraction_<f32(1)/f32(200) { fraction_ = f32(1)/f32(200); }
+    var ramp_=width_/fraction_;
+    if ramp_>f32(65504) { ramp_=f32(65504); }
+    let half_=md_ramp_half(ramp_);
+    if half_==0 { return 0; }
+    # Round the absolute origin before measuring the distance to the
+    # clip edge. The leading edge uses a negated coordinate.
+    let start_=edge_+(f32(1)-fraction_)*ramp_;
+    let norm_=(start_-edge_)/ramp_;
+    let scaled_=norm_*f32(127)+f32(1)/f32(2);
+    # Round to an integral binary32, then correct upward rounding.
+    let near_=scaled_+f32(8388608)-f32(8388608);
+    var origin_=i64(near_);
+    if near_>scaled_ { origin_=origin_-1; }
+    if origin_>127 { origin_=127; }
+    return half_+65536*origin_;
+  }
+
+  proc md_table_fade(hidden_,width64_) {
+    return md_scroll_fade(hidden_,f32(width64_)/f32(64),f32(0));
+  }

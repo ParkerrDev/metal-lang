@@ -1,0 +1,73 @@
+  proc sf_number(p):f32 {
+    let value = f32(from_bits64(load64(svg_ops, p)));
+    if !isfinite(value) { fail("invalid SVG field value"); }
+    return value;
+  }
+
+  proc sf_clip(lo:f32, hi:f32, i):f32 {
+    return sf_max(f32(0), sf_min(f32(i + 1), hi) - sf_max(f32(i), lo));
+  }
+
+  # Source over a premultiplied BGRA destination. Coverage of the filter
+  # region clips the blurred result as well as the unblurred source.
+  proc sf_over(side, pad, ink) {
+    let r = ink / 65536;
+    let g = ink / 256 % 256;
+    let b = ink % 256;
+    var y = 0;
+    while y < side {
+      let cy = sf_clip(sf_top, sf_bottom, y + pad);
+      var x = 0;
+      while x < side {
+        let i = y * side + x;
+        if pixels[i] > 0 {
+          let coverage = cy * sf_clip(sf_left, sf_right, x + pad);
+          let a = i64(floor32(f32(pixels[i]) * coverage + f32(1) / f32(2)));
+          let remaining = 255 - a;
+          let p = 4 * i;
+          svg_field[p] = (b * a + 127) / 255 + (svg_field[p] * remaining + 127) / 255;
+          svg_field[p+1] = (g * a + 127) / 255 + (svg_field[p+1] * remaining + 127) / 255;
+          svg_field[p+2] = (r * a + 127) / 255 + (svg_field[p+2] * remaining + 127) / 255;
+          svg_field[p+3] = a + (svg_field[p+3] * remaining + 127) / 255;
+        }
+        x = x + 1;
+      }
+      y = y + 1;
+    }
+    return 0;
+  }
+
+  proc sf_effect(p, side) {
+    if p + 56 > svg_used || load32(svg_ops, p) != 3 { fail("expected filtered SVG layer"); }
+    let sigma = sf_number(p + 48) * sf_scale;
+    if !isfinite(sigma) || sigma < f32(1) / f32(1000) || sigma > f32(64) { fail("SVG blur size"); }
+    let pad = -i64(floor32(-sigma * f32(3)));
+    sf_dx = f32(pad) - sf_number(0) * sf_scale;
+    sf_dy = f32(pad) - sf_number(8) * sf_scale;
+    sf_left = sf_number(p + 16) * sf_scale + sf_dx;
+    sf_top = sf_number(p + 24) * sf_scale + sf_dy;
+    sf_right = sf_left + sf_number(p + 32) * sf_scale;
+    sf_bottom = sf_top + sf_number(p + 40) * sf_scale;
+    let end_ = p + 56 + load32(svg_ops, p + 12);
+    svg_fill(p + 56, end_, side + 2 * pad, load32(svg_ops, p + 4));
+    if svg_blur(side, pad, sigma) != side * side { fail("SVG blur failed"); }
+    sf_over(side, pad, load32(svg_ops, p + 8));
+    return end_;
+  }
+
+  # Preserve the mask as a vector. Return its packet length and leave
+  # the composited color field in svg_field for the caller.
+  proc svg_filtered(side) {
+    if side < 1 || side > 256 || side * side * 4 > len(svg_field) { fail("SVG field size"); }
+    if svg_used < 80 || load32(svg_ops, 32) != 2 { fail("expected SVG mask"); }
+    let width_ = sf_number(16);
+    if width_ <= f32(0) || width_ != sf_number(24) { fail("expected square SVG field"); }
+    sf_scale = f32(side) / width_;
+    var i = 0;
+    while i < side * side * 4 { svg_field[i] = 0; i = i + 1; }
+    let boundary = 80 + load32(svg_ops, 44);
+    if boundary >= svg_used { fail("missing SVG filter layers"); }
+    var p = boundary;
+    while p < svg_used { p = sf_effect(p, side); }
+    return boundary;
+  }

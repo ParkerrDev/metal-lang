@@ -1,0 +1,14 @@
+  # A shortcut occupies at most 48 authored UTF-8 bytes. Each stroke
+  # contains at most eight distinct modifiers and one final key.
+  buf sc_glyphs[75];
+  buf sc_raw[49];
+  buf sc_upper[49];
+  buf sc_names[256];
+  words sc_from[24];
+  words sc_to[24];
+  var sc_parts;
+  var sc_seen;
+  buf sc_labels[128];
+  words sc_at[28];
+  words sc_first[4];
+  var sc_caps;

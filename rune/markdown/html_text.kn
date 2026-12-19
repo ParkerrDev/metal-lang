@@ -1,0 +1,42 @@
+  # One source span at a time. Literal spans copy byte for byte. A break
+  # consumes CRLF together. A tab crossing the list margin produces a
+  # separate space span whose source is the last byte of the indentation.
+  proc md_html_span(p,e,columns) {
+    if p < 0 || p >= e || e > len(ar) || columns < 0 { fail("invalid Markdown HTML span"); }
+    md_html_pad = 0;
+    if ar[p] == 13 || ar[p] == 10 {
+      md_html_end = md_after_line(p,e);
+      let next = md_strip_columns(md_html_end,e,0,columns);
+      if md_scanned_columns > columns { md_html_pad = md_scanned_columns-columns; }
+      return next;
+    }
+    var q = p+1;
+    while q < e && ar[q] != 10 && ar[q] != 13 { q = q+1; }
+    md_html_end = q;
+    return q;
+  }
+
+  proc md_html_copy(s,e,dest,columns,block) {
+    if s < 0 || e < s || dest < e || dest > len(ar) || columns < 0 ||
+       (block != 0 && block != 1) { fail("invalid Markdown HTML interval"); }
+    var line_byte = 10;
+    if block == 0 && md_hard_breaks == 0 { line_byte = 32; }
+    var p = s;
+    var at = dest;
+    while p < e {
+      let next = md_html_span(p,e,columns);
+      if ar[p] == 10 || ar[p] == 13 {
+        if 1+md_html_pad > len(ar)-at { fail("Markdown HTML storage full"); }
+        ar[at] = line_byte;
+        at = at+1;
+        var rest = md_html_pad;
+        while rest > 0 { ar[at] = 32; at = at+1; rest = rest-1; }
+      } else {
+        if next-p > len(ar)-at { fail("Markdown HTML storage full"); }
+        copybytes(ar,at,ar,p,next-p);
+        at = at+(next-p);
+      }
+      p = next;
+    }
+    return at;
+  }

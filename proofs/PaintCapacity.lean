@@ -44,22 +44,22 @@ def buffers (p : Profile) : Buffers :=
    p.records * 80, p.pool * 16, 18 * area⟩
 
 def inputLimit (p : Profile) :=
-  40 + (buffers p).glyphs + 8 + (buffers p).images + p.records * (128 + 80)
+  40 + (buffers p).glyphs + 8 + 8 + (buffers p).images + p.records * (128 + 80)
 
 theorem compactBytes :
     buffers .compact =
       ⟨4194304, 262144, 1048576, 524288, 65536, 327680, 4194304, 4718592⟩ ∧
-    inputLimit .compact = 2162736 := by decide
+    inputLimit .compact = 2162744 := by decide
 
 theorem fullBytes :
     buffers .full =
       ⟨67108864, 4194304, 16777216, 8388608, 1048576, 5242880, 16777216, 75497472⟩ ∧
-    inputLimit .full = 34603056 := by decide
+    inputLimit .full = 34603064 := by decide
 
 theorem packet (p : Profile) (aw ah iw ih count matrices : Nat)
     (a : aw ≤ p.atlas) (b : ah ≤ p.atlas) (c : iw ≤ p.atlas) (d : ih ≤ p.atlas)
-    (n : count ≤ p.records) (m : matrices ≤ count) :
-    40 + aw * ah + 8 + 4 * (iw * ih) + 128 * count + 80 * matrices ≤ inputLimit p := by
+    (n : count ≤ p.records) (m : matrices ≤ count) (stops : Nat) (s : stops ≤ 8) :
+    40 + aw * ah + stops + 8 + 4 * (iw * ih) + 128 * count + 80 * matrices ≤ inputLimit p := by
   have glyphs := Nat.mul_le_mul a b
   have images := Nat.mul_le_mul c d
   dsimp only [inputLimit, buffers]

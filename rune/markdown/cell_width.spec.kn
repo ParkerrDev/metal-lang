@@ -1,0 +1,4 @@
+spec(kind_,regional_,vs_) =
+  (out==1 || out==2) &&
+  ((out==2) == (regional_>1 || (regional_<=0 &&
+    (kind_==2 || (kind_==3 && vs_!=15) || (kind_==0 && vs_==16)))))

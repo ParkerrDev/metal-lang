@@ -1,0 +1,374 @@
+  # Wayland sends descriptors in stream order, potentially before their event.
+  buf kb_rx[65536];
+  words kb_rights[10];
+  words kb_pending[16];
+  var kb_count;
+  var kb_enabled;
+  var kb_repeat_at;
+  var kb_repeat_key;
+  var kb_delay;
+  var kb_interval;
+  var kb_focus;
+  var kb_mods;
+  var kb_group;
+  var kb_sym;
+  var kb_char;
+  var kb_code;
+  buf kb_path[4096];
+  buf kb_bank[262144];
+  var kb_bytes;
+  buf kb_map[1048576];
+  words kb_meta[12];
+  words kb_names[1024];
+  words kb_groups[1024];
+  words kb_levels[4096];
+  words kb_keys[32768];
+  words kb_chars[32768];
+  words kb_upper[32768];
+
+  proc kb_queue() {
+    var i=1;
+    var ok=1;
+    while i<=kb_rights[0] {
+      if kb_count==16 {
+        try close(kb_rights[i]) else { return 0; }
+        ok=0;
+      } else {
+        kb_pending[kb_count]=kb_rights[i];
+        kb_count=kb_count+1;
+      }
+      i=i+1;
+    }
+    return ok;
+  }
+
+  proc kb_clear() {
+    while kb_count>0 {
+      kb_count=kb_count-1;
+      try close(kb_pending[kb_count]) else { return 0; }
+    }
+    return 0;
+  }
+
+  proc kb_load(fd) {
+    try fdmark(fd,kb_meta) else { return 0; }
+    let size=kb_meta[4];
+    if size<=0 || size>len(kb_bank) || size%64!=0 { return 0; }
+    var p=0;
+    while p<size {
+      try let n=read(fd,kb_bank,p,size-p) else { return 0; }
+      if n==0 { return 0; }
+      p=p+n;
+    }
+    kb_bytes=p;
+    return 1;
+  }
+
+  proc kb_open() {
+    if kb_bytes!=0 { return 1; }
+    try let n=arg(0,kb_path) else { return 0; }
+    if n>len(kb_path)-6 { return 0; }
+    try let fd=openplain(kb_path,put(kb_path,n,".keys")) else { return 0; }
+    let ok=kb_load(fd);
+    try close(fd) else { return 0; }
+    return ok;
+  }
+
+  proc kb_space(p,end) {
+    var i=p;
+    while i<end && kb_map[i]<=32 { i=i+1; }
+    return i;
+  }
+
+  proc kb_name(p,end) {
+    if end<=p || end-p>8 { return 0; }
+    var v=0;
+    var i=p;
+    while i<end {
+      if kb_map[i]<33 || kb_map[i]>126 { return 0; }
+      v=v*128+kb_map[i];
+      i=i+1;
+    }
+    return v;
+  }
+
+  proc kb_unicode(p,end) {
+    if end-p>10 || end-p<2 { return 0; }
+    var numeric=0;
+    if kb_map[p]!=85 {
+      if kb_map[p]!=48 || kb_map[p+1]!=120 { return 0; }
+      numeric=1;
+    }
+    var v=0;
+    var i=p+1+numeric;
+    while i<end {
+      var d=kb_map[i]-48;
+      if d>=49 && d<=54 { d=d-39; }
+      else { if d>=17 && d<=22 { d=d-7; } else { if d<0 || d>9 { return 0; } } }
+      v=v*16+d;
+      i=i+1;
+    }
+    if numeric==1 {
+      if v<16777216 { return 0; }
+      v=v-16777216;
+    }
+    if v>1114111 || (v>=55296 && v<=57343) { return 0; }
+    return v;
+  }
+
+  proc kb_lookup(at,p,end) {
+    kb_keys[at]=0; kb_chars[at]=0; kb_upper[at]=0;
+    let width=end-p;
+    if width<1 || width>48 { return 0; }
+    var lo=0;
+    var hi=kb_bytes/64;
+    while lo<hi {
+      let mid=(hi+lo)/2;
+      let row=mid*64;
+      let size=load32(kb_bank,row+12);
+      if size>48 { return 0; }
+      var n=width;
+      if n>size { n=size; }
+      var order=cmpbytes(kb_map,p,kb_bank,row+16,n);
+      if order==0 { order=width-size; }
+      if order==0 {
+        kb_keys[at]=load32(kb_bank,row);
+        kb_chars[at]=load32(kb_bank,row+4);
+        kb_upper[at]=load32(kb_bank,row+8);
+        return 0;
+      }
+      if order<0 { hi=mid; } else { lo=mid+1; }
+    }
+    let scalar=kb_unicode(p,end);
+    if scalar>0 {
+      kb_keys[at]=scalar;
+      if scalar>255 { kb_keys[at]=16777216+scalar; }
+      kb_chars[at]=scalar;
+    }
+    return 0;
+  }
+
+  proc kb_codes(start,end) {
+    var p=start;
+    while p<end {
+      let a=findbyte(kb_map,p,end-p,60);
+      if a==end { return 1; }
+      let b=findbyte(kb_map,a,end-a,62);
+      if b==end { return 0; }
+      let key_name=kb_name(a+1,b);
+      p=kb_space(b+1,end);
+      if p<end && key_name!=0 && kb_map[p]==61 {
+        p=kb_space(p+1,end);
+        let digits=p;
+        while p<end && kb_map[p]>=48 && kb_map[p]<=57 { p=p+1; }
+        if p>digits && p-digits<=4 {
+          try let id=parse64(kb_map,digits,p-digits) else { return 0; }
+          if id>=8 && id<1024 { kb_names[id]=key_name; }
+        }
+      }
+    }
+    return 1;
+  }
+
+  proc kb_array(slot,start,end) {
+    var p=start;
+    var count=0;
+    while p<end && count<8 {
+      let comma=findbyte(kb_map,p,end-p,44);
+      let a=kb_space(p,comma);
+      var b=comma;
+      while b>a && kb_map[b-1]<=32 { b=b-1; }
+      kb_lookup(slot*8+count,a,b);
+      count=count+1;
+      p=comma+1;
+    }
+    kb_levels[slot]=count;
+    return 0;
+  }
+
+  proc kb_symbols(code,start,end) {
+    var p=start;
+    var group=0;
+    while p<end && group<4 {
+      let a=findbyte(kb_map,p,end-p,91);
+      if a==end { return 1; }
+      let b=findbyte(kb_map,a,end-a,93);
+      if b==end { return 0; }
+      p=kb_space(b+1,end);
+      if p==end || kb_map[p]!=61 {
+        kb_array(4*code+group,a+1,b);
+        group=group+1;
+        kb_groups[code]=group;
+      }
+    }
+    return 1;
+  }
+
+  proc kb_parse(end) {
+    var i=0;
+    while i<1024 { kb_names[i]=0; kb_groups[i]=0; i=i+1; }
+    let start=findbytes(kb_map,0,end,wl_name,0,put(wl_name,0,"xkb_keycodes"));
+    if start==end { return 0; }
+    let stop=findbyte(kb_map,start,end-start,125);
+    if stop==end || kb_codes(start,stop)==0 { return 0; }
+    var p=findbytes(kb_map,stop,end-stop,wl_name,0,put(wl_name,0,"xkb_symbols"));
+    var found=0;
+    let width=put(wl_name,0,"key <");
+    while p<end {
+      let a=findbytes(kb_map,p,end-p,wl_name,0,width);
+      if a==end { return found; }
+      let b=findbyte(kb_map,a,end-a,62);
+      let right=findbyte(kb_map,b,end-b,125);
+      if right==end { return 0; }
+      let key_name=kb_name(a+width,b);
+      i=8;
+      while i<1024 && kb_names[i]!=key_name { i=i+1; }
+      if key_name!=0 && i<1024 {
+        if kb_symbols(i,b,right)==0 { return 0; }
+        if kb_groups[i]>0 { found=1; }
+      }
+      p=right+1;
+    }
+    return found;
+  }
+
+  proc kb_read(fd,size) {
+    if size<2 || size>len(kb_map) { return 0; }
+    try fdmark(fd,kb_meta) else { return 0; }
+    if bit(kb_meta[0],61440)!=32768 || kb_meta[4]<size { return 0; }
+    try let pos=seek(fd,0,0) else { return 0; }
+    var p=pos;
+    while p<size {
+      try let n=read(fd,kb_map,p,size-p) else { return 0; }
+      if n==0 { return 0; }
+      p=p+n;
+    }
+    if findbyte(kb_map,0,size,0)!=size-1 || kb_open()==0 { return 0; }
+    return kb_parse(size-1);
+  }
+
+  proc kb_take_fd() {
+    let fd=kb_pending[0];
+    kb_count=kb_count-1;
+    var i=0;
+    while i<kb_count { kb_pending[i]=kb_pending[i+1]; i=i+1; }
+    return fd;
+  }
+
+  proc kb_keymap() {
+    if kb_count==0 { return 0; }
+    kb_repeat_at=0;
+    let fd=kb_take_fd();
+    var ok=1;
+    if wl_objects[11]==1 {
+      let format=load32(wl_in,8);
+      if format==1 { ok=kb_read(fd,load32(wl_in,12)); }
+      else {
+        if format!=0 { ok=0; }
+        var i=0;
+        while i<1024 { kb_groups[i]=0; i=i+1; }
+      }
+    }
+    try close(fd) else { return 0; }
+    return ok;
+  }
+
+  proc kb_resolve() {
+    kb_sym=0; kb_char=0;
+    if kb_code>=1016 { return 0; }
+    let code=kb_code+8;
+    if kb_groups[code]==0 { return 0; }
+    let slot=code*4+kb_group%kb_groups[code];
+    let count=kb_levels[slot];
+    if count==0 { return 0; }
+    let base=slot*8;
+    var level=0;
+    if count>=4 && bit(kb_mods,128)!=0 { level=2; }
+    let first=base+level;
+    if level+1<count {
+      var shift=bit(kb_mods,1);
+      if (bit(kb_mods,2)!=0 && kb_upper[first]!=kb_keys[first] &&
+          kb_upper[first]==kb_keys[first+1]) ||
+         (bit(kb_mods,16)!=0 && kb_keys[first+1]>=65456 && kb_keys[first+1]<=65465) {
+        shift=1-shift;
+      }
+      level=level+shift;
+    }
+    kb_sym=kb_keys[base+level];
+    kb_char=kb_chars[base+level];
+    return 0;
+  }
+
+  proc kb_reset() {
+    kb_repeat_at=0;
+    kb_focus=0; kb_mods=0; kb_group=0;
+    kb_sym=0; kb_char=0; kb_code=0;
+    return 0;
+  }
+
+  # Repeat text and editing keys. Resolve the layout again after modifier
+  # changes and skip missed intervals when a renderer stalls.
+  proc kb_press() {
+    if kb_interval==0 { return 1; }
+    if (kb_char>=32 && kb_char!=127) || kb_sym==65288 || kb_sym==65535 ||
+       (kb_sym>=65360 && kb_sym<=65367) {
+      try let now=monotonic() else { return 0; }
+      kb_repeat_key=kb_code;
+      kb_repeat_at=now+kb_delay;
+    }
+    return 1;
+  }
+
+  proc kb_tick(now) {
+    if kb_repeat_at==0 || now<kb_repeat_at { return 0; }
+    kb_repeat_at=now+kb_interval;
+    kb_code=kb_repeat_key;
+    kb_resolve();
+    return 13;
+  }
+
+  proc kb_event(opcode_,n) {
+    if wl_objects[11]==0 { return 0; }
+    if opcode_==0 && n==16 { return kb_keymap(); }
+    if wl_objects[11]==2 { return 1; }
+    if opcode_==1 && n>=20 && load32(wl_in,12)==8 && load32(wl_in,16)==n-20 {
+      kb_reset(); kb_focus=1; kb_code=1;
+      return 15;
+    }
+    if opcode_==2 && n==16 && load32(wl_in,12)==8 {
+      kb_reset();
+      return 15;
+    }
+    if opcode_==3 && n==24 && load32(wl_in,20)<=1 {
+      if kb_focus==0 { return 1; }
+      kb_code=load32(wl_in,16);
+      kb_resolve();
+      if load32(wl_in,20)==1 {
+        if kb_press()==0 { return 0; }
+        return 13;
+      }
+      if kb_code==kb_repeat_key { kb_repeat_at=0; }
+      return 14;
+    }
+    if opcode_==4 && n==28 {
+      let a=load32(wl_in,12);
+      let b=load32(wl_in,16);
+      let c=load32(wl_in,20);
+      let joined=a+b-bit(a,b);
+      kb_mods=joined+c-bit(joined,c);
+      kb_group=load32(wl_in,24);
+      return 1;
+    }
+    if opcode_==5 && n==16 {
+      var rate=load32(wl_in,8);
+      let delay=load32(wl_in,12);
+      if rate>2147483647 || delay>2147483647 { return 0; }
+      kb_repeat_at=0;
+      kb_interval=0;
+      kb_delay=delay*1000000;
+      if rate>1000 { rate=1000; }
+      if rate>0 { kb_interval=1000000000/rate; }
+      return 1;
+    }
+    return 0;
+  }

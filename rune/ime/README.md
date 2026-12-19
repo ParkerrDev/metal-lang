@@ -55,3 +55,73 @@ mapping, document windows and platform integration. The tests replay
 and [secure field](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-edit/src/secret_tests.rs#L167-L171)
 cases. Run `python3 -B rune/ime/test_ime.py` with `metallang-cross`, Z3 and
 `qemu-aarch64-static` to check both CPUs and four deliberately wrong implementations.
+
+## Surrounding text
+
+Use [origin.kn](origin.kn) with the [window fragment](window.kn) in a
+task that provides validated UTF-8 in `gb_text`. Pass the document size,
+ordered selection endpoints, previous start (or -1), byte budget,
+secure flag and composing flag to `ime_window`. A negative result means
+unavailable. Otherwise call `ime_window_end` with the document size,
+selection end, returned start and budget. The half-open range follows
+Rune TextEdit's UTF-8 and CRLF snapping. Rune uses a 4,096-byte budget.
+`ime_walk` moves from the focus by a signed number of Unicode scalars
+and refuses to cross the supplied byte range.
+
+The [origin laws](origin.laws.kn) check refusal, containment, retention
+and recentering. Run `python3 -B rune/ime/test_window.py` to verify both
+targets. The reference digest covers 1,388 calls to the desktop pin's
+`TextEdit::ime_text_window` in sample order. Each line is the decimal
+start, a space, the byte length and LF. Unavailable windows use `-1 0`.
+
+## Platform clauses
+
+Include [clauses.kn](clauses.kn) in a task with the cursor rules,
+byte buffers `im_input` and `im_parts`, and a scalar `im_count`.
+Provide validated UTF-8 followed by little-endian u32 triples for
+start byte, exclusive end byte and target flag. Reserve at least
+three output records and space for the whole list. Call
+`ime_parts(n, a, b, count)` with the byte length and floored cursor
+endpoints. A positive result is the one-based first platform target.
+Zero leaves target selection to the caller's cursor policy.
+Read the first `im_count` output triples. A malformed span discards
+the whole list and derives clauses from the cursor. The desktop
+30b9bd6 pin passes an empty range for a reversed cursor. The workspace
+pin orders the endpoints in `ime_clause`.
+
+Run `python3 -B rune/ime/test_clauses.py` on both backends. The
+[workspace oracle](clauses.rs) links Rune 6310d14246e7. It varies both
+cursor endpoints, both middle clause endpoints and its target flag for
+`a日🙂x`, including byte offsets inside scalars and past the end.
+The digest covers all 29,282 replies. Each reply stores target start,
+target end and clause count followed by the triples, all little-endian
+u32. An absent target uses zero endpoints.
+
+## Reconversion and document feed
+
+[reconvert.kn](reconvert.kn) implements `TextEdit.ime_text` and
+`ImeText.word_at`. Include it after the window and word segmentation
+procedures, with a 28-byte `ime_feed` buffer. Use validated UTF-8 in
+`gb_text`. Floor each endpoint with `ime_clamp(n, p)` for unsigned byte
+offsets, then pass the ordered pair to
+`ime_reconvert(n, a, b, version, secure, composing)`.
+
+Zero means unavailable. On success, read seven little-endian u32 words.
+The first pair delimits the document slice. The next pair gives the
+conversion target in bytes relative to that slice. The last three give
+conversion start, conversion length and document feed position in UTF-16
+code units. The feed position uses the ordered selection end. A collapsed
+selection needs up to 2,048 bytes in `wd_text` and 2,049 `wd_chars`.
+Nonempty selections can exceed that capacity.
+
+Run `python3 -B rune/ime/test_reconvert.py`. The
+[reference probe](reconvert.rs) uses Rune 6310d14246e7 with Unicode
+17 and desktop 30b9bd6 with Unicode 18. Each captured record contains
+a success word followed by the seven words above, or 32 zero bytes for
+a refusal. The version-specific digests cover 17,777 cases per pin.
+
+To compare replies directly, pass `--rune-edit-17 PATH` and
+`--rune-edit-18 PATH` to the same test with the pinned
+`librune_edit.rlib` files. The test also accepts a hashed library
+inside a Cargo `deps` directory. It links the probe separately for each
+version, checks every record on each backend, then checks the digest.

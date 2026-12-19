@@ -14,6 +14,8 @@ files_begin:
     .long .Lfiles_rename - files_begin
     .long .Lfiles_unlink - files_begin
     .long .Lfiles_mkdir - files_begin
+    .long .Lfiles_rmdir - files_begin
+    .long .Lfiles_rename_new - files_begin
 
 .Lfiles_invalid:
     mov rax, -22
@@ -151,8 +153,13 @@ files_begin:
     ret
 
 # rename(fromBase, fromCapacity, fromLength, toBase, toCapacity, toLength)
-# replaces the target in one step when both names share a filesystem.
+# Preserve the renameat2 flags in r10 while validating both paths.
+.Lfiles_rename_new:
+    mov r10d, 1                # RENAME_NOREPLACE
+    jmp .Lfiles_move
 .Lfiles_rename:
+    xor r10d, r10d
+.Lfiles_move:
     sub rsp, 8216
     mov [rsp+8192], rcx
     mov [rsp+8200], r8
@@ -171,8 +178,8 @@ files_begin:
     mov rdi, -100
     mov rsi, rsp
     mov rdx, -100
+    mov r8d, r10d
     lea r10, [rsp+4096]
-    xor r8d, r8d
 1:  mov eax, 316
     syscall
     cmp rax, -4
@@ -182,6 +189,11 @@ files_begin:
 
 # unlink(base, capacity, length) removes a name that is not a directory.
 .Lfiles_unlink:
+    xor r9d, r9d
+    jmp .Lfiles_remove
+.Lfiles_rmdir:
+    mov r9d, 512                # AT_REMOVEDIR
+.Lfiles_remove:
     sub rsp, 4096
     mov r8, rsp
     call .Lfiles_path
@@ -189,7 +201,7 @@ files_begin:
     js 9f
     mov rdi, -100
     mov rsi, rsp
-    xor edx, edx
+    mov edx, r9d
 1:  mov eax, 263
     syscall
     cmp rax, -4

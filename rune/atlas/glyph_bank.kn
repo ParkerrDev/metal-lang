@@ -1,0 +1,37 @@
+  # RGA2. The caller supplies px_glyphs and validates once before painting.
+  proc glyph_check(used_) {
+    if used_<8 || !is(px_glyphs,4,"RGA2") { return 0; }
+    let count_=load32(px_glyphs,4);
+    if count_<1 || count_>8191 { return 0; }
+    let start_=8+4*count_;
+    let end_=start_+64*(count_+1)*12;
+    if used_<end_ || used_>len(px_glyphs) { return 0; }
+    var i_=8;
+    var prior_=31;
+    while i_<start_ {
+      let c_=load32(px_glyphs,i_);
+      if c_<=prior_ || c_>1114111 || (c_>=55296 && c_<=57343) { return 0; }
+      prior_=c_;
+      i_=i_+4;
+    }
+    while i_<end_ {
+      let at_=load32(px_glyphs,i_);
+      if at_<end_ || at_+px_glyphs[i_+4]*px_glyphs[i_+5]>used_ { return 0; }
+      i_=i_+12;
+    }
+    return 1;
+  }
+
+  proc px_glyph(page_,scalar_) {
+    let n_=load32(px_glyphs,4);
+    let base_=8+4*n_+page_*(n_+1)*12;
+    var lo_=0;
+    var hi_=n_;
+    while lo_<hi_ {
+      let mid_=(lo_+hi_)/2;
+      let c_=load32(px_glyphs,8+4*mid_);
+      if c_==scalar_ { return base_+12*(mid_+1); }
+      if c_<scalar_ { lo_=mid_+1; } else { hi_=mid_; }
+    }
+    return base_;
+  }

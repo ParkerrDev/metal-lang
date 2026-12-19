@@ -1,0 +1,51 @@
+  # HTML has no display bytes in the default dialect. Cache unsuccessful
+  # searches by terminator so repeated partial openers stay linear.
+  proc md_html_special(p, e) {
+    var kind = 0;
+    var q = p+2;
+    if ar[p+1] == 33 {
+      if q == e { return -1; }
+      if ar[q] == 45 && q+1 < e && ar[q+1] == 45 { kind = 1; }
+      else {
+        if ar[q] == 91 && q+7 <= e {
+          copybytes(md_expansion,0,ar,q,7);
+          if !is(md_expansion,7,"[CDATA[") { return -1; }
+          kind = 2;
+          q = q+7;
+        } else {
+          if md_html_alpha(ar[q]) == 0 { return -1; }
+          kind = 3;
+        }
+      }
+    }
+    if q < md_html_miss[kind] { return -1; }
+    if kind == 2 {
+      q = findbyte(ar,q,e-q,93);
+      if q < e {
+        q = q+md_run(q,e,93);
+        if q < e && ar[q] == 62 { return q+1; }
+      }
+      md_html_miss[kind] = q;
+      return -1;
+    }
+    while q < e {
+      q = findbyte(ar,q,e-q,62);
+      if q == e { md_html_miss[kind] = e; return -1; }
+      if kind == 3 || (kind == 0 && q > p+2 && ar[q-1] == 63) ||
+         (kind == 1 && q >= p+4 && ar[q-2] == 45 && ar[q-1] == 45) { return q+1; }
+      q = q+1;
+    }
+    md_html_miss[kind] = e;
+    return -1;
+  }
+
+  proc md_inline_html(p, e) {
+    if p+1 >= e { return -1; }
+    if ar[p+1] == 33 || ar[p+1] == 63 { return md_html_special(p,e); }
+    var closing = 0;
+    if ar[p+1] == 47 { closing = 1; }
+    var q = p+1+closing;
+    if q == e || md_html_alpha(ar[q]) == 0 { return -1; }
+    while q < e && (md_alnum(ar[q]) == 1 || ar[q] == 45) { q = q+1; }
+    return md_html_tag(q,e,closing);
+  }

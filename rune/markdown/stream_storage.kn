@@ -1,0 +1,9 @@
+  var md_source;
+  var md_end_source;
+  var md_dest;
+  var md_read;
+  var md_keep;
+  var md_depth;
+  var md_root_miss;
+  # Absolute byte positions for opening brackets in projected quotes.
+  buf md_bracket_origin[262144];

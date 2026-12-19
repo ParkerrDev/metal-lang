@@ -1,0 +1,2 @@
+fn md_min(a,b) = min(a,b)
+fn md_closes(width,run,tail) = if width < 3 { 0 } else { if run < width { 0 } else { if tail == 0 { 1 } else { 0 } } }

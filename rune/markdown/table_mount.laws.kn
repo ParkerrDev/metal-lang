@@ -1,0 +1,29 @@
+law capacity(rows,h) = {
+  let slots = main(0,rows,h);
+  0 <= slots <= max(0,rows) &&
+  (rows<=33 || slots>=33) &&
+  (slots>=rows || h<0 || h>2147483647 || (slots-1)*27925>4*h)
+}
+
+law growing(rows,h,next) = next<h || main(0,rows,h)<=main(0,rows,next)
+
+law leading(lines_) = {
+  let height_ = main(1,lines_,0);
+  let count_ = min(2147483647,max(1,lines_));
+  height_ >= 1434 && height_*5 >= count_*7168-2 && height_*5 <= count_*7168+2
+}
+
+law normalized(bits_) = {
+  let value_ = main(2,bits_,0);
+  if 0<=bits_<2139095040 { value_==bits_ } else { value_==0 }
+}
+
+law padded(rows,h) = {
+  let slots = main(3,rows,h);
+  slots>=main(0,rows,h) && slots<=max(0,rows)
+}
+
+law padded_bounds(rows,h,mode) = {
+  let slots = main(mode,rows,h);
+  (0<=mode<3) || (min(33,max(0,rows))<=slots && slots<=max(0,rows))
+}

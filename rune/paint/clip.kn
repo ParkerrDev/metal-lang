@@ -1,16 +1,3 @@
-  # Rune's packed instance clip. See rune/LICENSE and rune-paint/shaders/clip.wgsl.
-  proc clip_half(bits): f32 {
-    let magnitude = bit(bits, 32767);
-    var v = f32(magnitude) / f32(16777216);
-    if magnitude >= 1024 {
-      v = word(939524096 + magnitude * 8192);
-    }
-    if bits >= 32768 {
-      return -v;
-    }
-    return v;
-  }
-
   proc clip_radius(packed, i): f32 {
     # The high exponent tag selects four 7-bit lanes, including bit
     # patterns that would be NaNs if the word were treated as a float.
@@ -31,7 +18,19 @@
     return v;
   }
 
+  proc stop_layer() {
+    if allow_stops != 0 && field(17) == f32(8) && field(19) == f32(9) { return 1; }
+    return 0;
+  }
+
   proc prepare_clip() {
+    # Re-select on every record, including a restored layer opener.
+    curve_lo = frame_lo;
+    curve_hi = frame_hi;
+    if stop_layer() != 0 {
+      curve_lo = clip_stop_word(i64(field(8)));
+      curve_hi = clip_stop_word(i64(field(9)));
+    }
     let packed = load32(packet, 124);
     var i = 0;
     while i < 4 {
@@ -42,11 +41,10 @@
       clip_widths[i] = clip_half(bits);
       let offset = packet[120 + i];
       if cpu_clip == 0 {
-        # Native offsets use 7 bits. Stop data would require frame uniforms.
-        if offset > 127 {
+        if offset > 127 && allow_stops == 0 {
           return 1;
         }
-        clip_offsets[i] = f32(offset) * (f32(1) / f32(127));
+        clip_offsets[i] = f32(offset);
       } else {
         clip_offsets[i] = f32(offset) / f32(255);
       }
@@ -70,28 +68,11 @@
     return 0;
   }
 
-  proc clip_ramp(d: f32, w: f32): f32 {
-    if w == f32(0) {
-      return saturate(d + f32(1) / f32(2));
-    }
-    let t = saturate(d / fabs(w));
-    if w < f32(0) {
-      return t;
-    }
-    return t * t * (f32(3) - f32(2) * t);
-  }
-
   proc clip_edge(d: f32, i): f32 {
-    let offset = clip_offsets[i];
-    let width = clip_widths[i];
-    if offset == f32(0) {
-      return clip_ramp(d, width);
+    if cpu_clip == 0 {
+      return clip_packed_edge(d, clip_widths[i], i64(clip_offsets[i]), curve_lo, curve_hi);
     }
-    let hard = clip_ramp(d, f32(0));
-    if offset >= f32(1) {
-      return hard;
-    }
-    return fmin(hard, clip_ramp(d + offset * fabs(width), width));
+    return clip_shift(d, clip_widths[i], clip_offsets[i], 0);
   }
 
   proc clip_coverage(x: f32, y: f32): f32 {

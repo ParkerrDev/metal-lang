@@ -1,0 +1,133 @@
+  proc sx_begin(k) {
+    if k == 0 { fail("missing SVG value"); }
+    sx_cursor = sx_lo[k];
+    sx_end = sx_hi[k];
+    sx_skip();
+    return 0;
+  }
+
+  proc sx_decimal(): f64 {
+    var sign_ = 1;
+    if sx_peek() == 45 { sign_ = -1; sx_take(45); } else {
+      if sx_peek() == 43 { sx_take(43); }
+    }
+    var mantissa = 0;
+    var divisor = 1;
+    var dot = 0;
+    var digits_ = 0;
+    var c = sx_peek();
+    while (c >= 48 && c <= 57) || (c == 46 && dot == 0) {
+      if c == 46 { dot = 1; } else {
+        if digits_ >= 15 { fail("SVG decimal precision"); }
+        digits_ = digits_ + 1;
+        mantissa = 10 * mantissa + c - 48;
+        if dot == 1 { divisor = 10 * divisor; }
+      }
+      sx_cursor = sx_cursor + 1;
+      c = sx_peek();
+    }
+    if digits_ == 0 { fail("missing SVG number"); }
+    var power_ = f64(1);
+    if c == 69 || c == 101 {
+      sx_cursor = sx_cursor + 1;
+      var neg = 0;
+      if sx_peek() == 45 { neg = 1; sx_take(45); } else {
+        if sx_peek() == 43 { sx_take(43); }
+      }
+      let start_ = sx_cursor;
+      var exponent = 0;
+      while sx_peek() >= 48 && sx_peek() <= 57 {
+        exponent = exponent * 10 + sx_peek() - 48;
+        if exponent > 38 { fail("SVG exponent limit"); }
+        sx_cursor = sx_cursor + 1;
+      }
+      if start_ == sx_cursor { fail("missing SVG exponent"); }
+      while exponent > 0 { power_ = power_ * f64(10); exponent = exponent - 1; }
+      if neg == 1 { power_ = f64(1) / power_; }
+    }
+    let result_ = f64(sign_ * mantissa) / f64(divisor) * power_;
+    if !isfinite(f32(result_)) { fail("nonfinite SVG number"); }
+    return result_;
+  }
+
+  proc sx_finish() {
+    sx_skip();
+    if sx_cursor != sx_end { fail("extra SVG number data"); }
+    return 0;
+  }
+
+  proc sx_scalar(k): f64 {
+    sx_begin(k);
+    let result_ = sx_decimal();
+    sx_finish();
+    return result_;
+  }
+
+  proc sx_push(x: f64) {
+    store64(svg_ops, svg_used, to_bits(x));
+    svg_used = svg_used + 8;
+    return 0;
+  }
+
+  proc sx_view(k) {
+    sx_begin(k);
+    var i = 0;
+    while i < 4 {
+      if i > 0 {
+        let a = sx_cursor;
+        sx_skip();
+        if sx_peek() == 44 { sx_take(44); sx_skip(); } else {
+          if a == sx_cursor { fail("missing viewBox separator"); }
+        }
+      }
+      let v = sx_decimal();
+      if i >= 2 && (f32(v) <= f32(0) || f32(v) > f32(4096)) { fail("invalid viewBox size"); }
+      sx_push(v);
+      i = i + 1;
+    }
+    return sx_finish();
+  }
+
+  proc sx_color(k) {
+    sx_begin(k);
+    sx_take(35);
+    let digits_ = sx_end - sx_cursor;
+    if digits_ != 3 && digits_ != 6 { fail("expected opaque RGB"); }
+    var ink = 0;
+    while sx_cursor < sx_end {
+      let c = sx_peek();
+      var h = c - 48;
+      if c >= 65 && c <= 70 { h = c - 55; } else {
+        if c >= 97 && c <= 102 { h = c - 87; } else {
+          if h < 0 || h > 9 { fail("invalid RGB digit"); }
+        }
+      }
+      if digits_ == 3 { ink = ink * 256 + 17 * h; } else { ink = ink * 16 + h; }
+      sx_cursor = sx_cursor + 1;
+    }
+    return ink;
+  }
+
+  # Resolve local paint references by ID even when definitions follow use.
+  proc sx_resolve(k) {
+    sx_begin(k);
+    sx_take(117);
+    sx_take(114);
+    sx_take(108);
+    sx_take(40);
+    sx_take(35);
+    let n = sx_end - sx_cursor - 1;
+    if n < 1 || svg_data[sx_end - 1] != 41 { fail("invalid SVG reference"); }
+    var found = 0;
+    var i = 1;
+    while i < sx_nodes {
+      let id = sx_attr(i, put(sx_key, 0, "id"));
+      if id != 0 && sx_hi[id] - sx_lo[id] == n && sx_same(sx_cursor, sx_lo[id], n) == 1 {
+        if found != 0 { fail("ambiguous SVG reference"); }
+        found = i;
+      }
+      i = i + 1;
+    }
+    if found == 0 { fail("unknown SVG reference"); }
+    return found;
+  }

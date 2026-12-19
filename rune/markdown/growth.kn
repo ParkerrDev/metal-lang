@@ -1,0 +1,74 @@
+  # Default GrowthSpec for an ordinary Markdown child. Keep its exact
+  # height between substeps so rounding cannot accumulate on tall rows.
+  proc md_growth_target(i_,height_:f32,instant_) {
+    if instant_==1 || height_<grow_target[i_] {
+      grow_h[i_]=f64(height_);
+      grow_v[i_]=f32(0);
+      grow_mask[i_]=f32(0);
+      grow_age[i_]=f32(0);
+    }
+    if f32(grow_h[i_])==grow_target[i_] && grow_mask[i_]==f32(0) { grow_age[i_]=f32(0); }
+    grow_target[i_]=height_;
+    return 0;
+  }
+
+  proc md_growth_cap(i_,left_:f32,dt_:f32):f32 {
+    var cap_=f32(690);
+    if left_>f32(240) { cap_=f32(960); }
+    if grow_age[i_]<f32(1)/f32(10) {
+      let rise_=f32(141)/f32(5)*grow_age[i_];
+      cap_=fmin(cap_,f32(225)/f32(2)/md_enter_exp(rise_));
+    }
+    let brake_=fmin(grow_v[i_]-f32(1800)*dt_,sqrt(f32(3600)*left_));
+    return fmin(fmax(cap_,brake_),f32(14)*left_+f32(3));
+  }
+
+  proc md_growth_step(i_,dt_:f32) {
+    let target_=f64(grow_target[i_]);
+    let left_=f32(target_-grow_h[i_]);
+    if left_<=f32(1)/f32(16) && grow_v[i_]<=f32(3)/f32(2) {
+      grow_h[i_]=target_;
+      grow_v[i_]=f32(0);
+    } else {
+      let omega_=from_bits32(u64(1086918619))*f32(25)/f32(8);
+      let b_=grow_v[i_]-omega_*left_;
+      let off_=(-left_+b_*dt_)*md_enter_exp(omega_*dt_);
+      var move_=target_+f64(off_)-grow_h[i_];
+      let limit_=f64(md_growth_cap(i_,left_,dt_)*dt_);
+      if move_>limit_ { move_=limit_; }
+      if move_>=target_-grow_h[i_] {
+        grow_h[i_]=target_;
+        grow_v[i_]=f32(0);
+      } else {
+        grow_h[i_]=grow_h[i_]+move_;
+        grow_v[i_]=f32(move_/f64(dt_));
+      }
+      grow_age[i_]=grow_age[i_]+dt_;
+    }
+    let remaining_=grow_target[i_]-f32(grow_h[i_]);
+    var aim_=f32(0);
+    if remaining_>f32(1)/f32(4) { aim_=fmin(f32(24),f32(3)/f32(2)*remaining_); }
+    let delta_=f32(300)*dt_;
+    grow_mask[i_]=fmax(grow_mask[i_]-delta_,fmin(aim_,grow_mask[i_]+delta_));
+    return 0;
+  }
+
+  proc md_growth_advance(i_,us_) {
+    if grow_h[i_]==f64(grow_target[i_]) && grow_mask[i_]==f32(0) { return 0; }
+    let dt_=f32(f64(md_bar_min(us_,1000000))/f64(1000000));
+    let step_=f32(1)/f32(240);
+    let whole_=i64(floor64(f64(dt_/step_+f32(1)/f32(10000))));
+    var k_=0;
+    while k_<whole_ {
+      md_growth_step(i_,step_);
+      k_=k_+1;
+    }
+    let rest_=dt_-f32(whole_)*step_;
+    if rest_>f32(1)/f32(1000000) { md_growth_step(i_,rest_); }
+    if grow_target[i_]-f32(grow_h[i_])<=f32(1)/f32(16) &&
+       grow_v[i_]<=f32(3)/f32(2) && grow_mask[i_]<=f32(1)/f32(100) {
+      md_growth_target(i_,grow_target[i_],1);
+      return 0;
+    }
+    return 1;
+  }

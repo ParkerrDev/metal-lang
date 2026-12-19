@@ -1,0 +1,10 @@
+  # The low bit ends the old block's hover. The second bit starts
+  # a new link. Deliver them in that order on a block change.
+  proc md_link_events(previous_,next_,same_path_,same_url_) {
+    if previous_==0 && next_==0 { return 0; }
+    if next_==0 { return 1; }
+    if previous_==0 { return 2; }
+    if same_path_==0 { return 3; }
+    if previous_!=next_ || same_url_==0 { return 2; }
+    return 0;
+  }

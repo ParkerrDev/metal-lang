@@ -1,16 +1,19 @@
 # Linux task file-change ABI
 
 Copy the half-open text range `[files_begin, files_end)` as a unit. It
-starts with eight little-endian signed 32-bit offsets relative to
+starts with ten little-endian signed 32-bit offsets relative to
 `files_begin`. Call entry `i` at `files_begin + offset[i]`. The blob uses
 base integer instructions and direct Linux syscalls. It has no relocations.
-Only x86-64 exists. The AArch64 compiler rejects these operations with E09.
+The [x86-64](files-x86_64.s) and [AArch64](files-aarch64.s) implementations
+use the same table order. Align the AArch64 copy to four bytes.
 
-Use the [task calling convention](abi.md). The sixth argument is r9. All
-calls return a signed 64-bit result. A negative result is a Linux errno
+Use the [task calling convention](abi.md). The sixth argument is r9 on
+x86-64 and x5 on AArch64. All calls return a signed 64-bit result. A negative result is a Linux errno
 with its sign reversed. Every call except seek retries EINTR. Allow 8,256
 bytes of stack below the entry stack pointer for two terminated paths and
-the saved arguments of rename.
+the saved arguments of rename. AArch64 uses 8,192 bytes for rename,
+4,096 for one path and no stack space for descriptor calls. It keeps the
+return address in x15 while copying paths and restores x30 before returning.
 
 | Index | Arguments | Result |
 | --- | --- | --- |
@@ -22,6 +25,8 @@ the saved arguments of rename.
 | 5 | rename(fromBase, fromCapacity, fromLength, toBase, toCapacity, toLength) | Zero after `renameat2` with no flags. |
 | 6 | unlink(base, capacity, length) | Zero after `unlinkat` with no flags. |
 | 7 | mkdir(base, capacity, length, perm) | Zero after `mkdirat`. |
+| 8 | rmdir(base, capacity, length) | Zero after `unlinkat` with `AT_REMOVEDIR`. |
+| 9 | rename_new(fromBase, fromCapacity, fromLength, toBase, toCapacity, toLength) | Zero after `renameat2` with `RENAME_NOREPLACE`. |
 
 ## Paths
 
@@ -81,10 +86,16 @@ about storage that acknowledges a flush it has not performed.
 
 ## Reproduction
 
-Run `python3 -B tests/task_files.py` on Linux x86-64, or `make files-test`.
-It runs fixed and random scripts of all eight operations, plus open, read,
+Run `make files-test` on Linux x86-64 with `qemu-aarch64-static`. To run
+just one target, use `python3 -B tests/task_files.py` for x86-64 or add
+`--arm` for AArch64. The suite runs fixed and random scripts of all nine operations, plus open, read,
 write and close, through [a probe task](../../tests/files/probe.kn) and
 through Python's os module in two fresh directories. Results, error numbers
 and the final directory trees, including modes, must match. It also checks
-the build policy, AArch64 rejection and [examples/save.kn](../../examples/save.kn).
-The tests do not cut power, inject EINTR or race other processes.
+the build policy and [examples/save.kn](../../examples/save.kn). Each
+target replays the fixed cases with both the default and optimized backends.
+A separate task tests `rename_new` under both backends. Eight publishers
+race for an absent name. The winner moves a complete file and every loser
+keeps its source and receives EEXIST. Existing destination symlinks,
+including dangling links, also return EEXIST. A source symlink moves as
+a link. The tests do not cut power or inject EINTR.

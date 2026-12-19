@@ -1,0 +1,16 @@
+  var md_prefix_depth;
+  var md_quote_depth;
+  var md_fence_width;
+  var md_fence_marker;
+  var md_lazy;
+  var md_quote_candidate;
+  var md_quote_table;
+  var md_quote_html;
+  var md_quote_indented;
+  var md_quote_column;
+  var md_quote_count;
+  var md_quote_indent;
+  var md_prefix_columns;
+  var md_prefix_rest;
+  words md_quote_stack[32768];
+  words md_item_depth[32768];

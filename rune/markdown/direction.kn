@@ -1,0 +1,126 @@
+  # Keep two high bits for shaping until the frame is emitted. Code,
+  # math and address ranges take precedence over automatic word units.
+  proc md_isolate(a,b) {
+    var p = a;
+    while p < b {
+      if rf[p] >= 128 { return 0; }
+      p = p+1;
+    }
+    p = a;
+    while p < b { rf[p] = rf[p]+128; p = p+1; }
+    if a<b { rf[a] = rf[a]+64; }
+    return 0;
+  }
+
+  proc md_prior(a,b) {
+    var p = b-1;
+    while p>a && ar[p]>=128 && ar[p]<192 { p = p-1; }
+    return p;
+  }
+
+  proc md_address(s,e,url,n) {
+    var a = s;
+    var b = e;
+    while a<b && md_space_char(md_scalar(a))==1 { a = a+gb_size(md_scalar(a)); }
+    while b>a && md_space_char(md_scalar(md_prior(a,b)))==1 { b = md_prior(a,b); }
+    if b-a==n && cmpbytes(ar,a,link_data,url,n)==0 { return 1; }
+    if b-a>=4 && cmpbytes(ar,a,name,0,put(name,0,"www."))==0 { return 1; }
+    if b-a<7 { return 0; }
+    if cmpbytes(ar,a,name,0,put(name,0,"http://"))==0 ||
+       cmpbytes(ar,a,name,0,put(name,0,"file://"))==0 ||
+       cmpbytes(ar,a,name,0,put(name,0,"mailto:"))==0 { return 1; }
+    if b-a>=8 && cmpbytes(ar,a,name,0,put(name,0,"https://"))==0 { return 1; }
+    return 0;
+  }
+
+  # Opening and closing punctuation may surround paths, calls and flags.
+  # Cache byte presence so a long run of unmatched brackets stays linear.
+  proc md_word_unit(s,e) {
+    var a = s;
+    var b = e;
+    var p = s;
+    while p<e {
+      if ar[p]>0 && ar[p]<128 { md_marks[ar[p]] = 1; }
+      p = p+1;
+    }
+    while a<b && md_open_unit(md_scalar(a))==1 && md_marks[md_mate(md_scalar(a))]==0 {
+      a = a+gb_size(md_scalar(a));
+    }
+    while b>a && md_end_unit(md_scalar(md_prior(a,b)))==1 &&
+          md_marks[md_mate(md_scalar(md_prior(a,b)))]==0 { b = md_prior(a,b); }
+    p = s;
+    while p<e {
+      if ar[p]>0 && ar[p]<128 { md_marks[ar[p]] = 0; }
+      p = p+1;
+    }
+    var alnum = 0;
+    var ascii_ = 1;
+    var slash = 0;
+    var dot = a;
+    var last = a;
+    p = a;
+    while p<b {
+      let c = ar[p];
+      if md_alnum(c)==1 { alnum = alnum+1; } else { last = p; }
+      if c==46 { dot = p; }
+      if c==47 || c==92 { slash = 1; }
+      if c>=128 { ascii_ = 0; }
+      p = p+1;
+    }
+    if alnum==0 || alnum==b-a { return 0; }
+    if ascii_==1 { return md_isolate(a,b); }
+    if slash==0 { return 0; }
+    if ar[a]==47 || ar[a]==126 || ar[a]==46 ||
+       (dot>a && dot==last && b-dot>=2 && b-dot<=9) ||
+       (b-a>3 && md_alpha(ar[a])==1 && ar[a+1]==58 && (ar[a+2]==47 || ar[a+2]==92)) {
+      return md_isolate(a,b);
+    }
+    return 0;
+  }
+
+  proc md_direction(s,e,links,stop) {
+    var p = s;
+    while p<e {
+      if rf[p]%16==8 || rf[p]%16==15 || rf[p]>=128 {
+        rf[p] = 128+rf[p]%64;
+        if p==s || rf[p-1]<128 { rf[p] = rf[p]+64; }
+      }
+      p = p+1;
+    }
+    p = links;
+    while p<stop {
+      let a = s+load32(link_data,p);
+      let b = s+load32(link_data,p+4);
+      let n = load32(link_data,p+8);
+      if md_address(a,b,p+20,n)==1 { md_isolate(a,b); }
+      p = p+20+n;
+    }
+    p = s;
+    var start = s;
+    while p<e {
+      let c = md_scalar(p);
+      let next = p+gb_size(c);
+      if md_space_char(c)==1 {
+        if p>start { md_word_unit(start,p); }
+        start = next;
+      }
+      p = next;
+    }
+    if e>start { md_word_unit(start,e); }
+    var depth = 0;
+    var dir_ = 0;
+    p = s;
+    while p<e && dir_==0 {
+      let c = md_scalar(p);
+      if rf[p]>=128 { depth = 0; }
+      else {
+        let class_ = bd_property(c);
+        if class_>=14 && class_<=16 && depth>=0 { depth = depth+1; }
+        if class_==17 && depth>0 { depth = depth-1; }
+        if class_==12 && depth==0 { depth = -1; }
+        if depth==0 { dir_ = md_strong(class_); }
+      }
+      p = p+gb_size(c);
+    }
+    return dir_;
+  }

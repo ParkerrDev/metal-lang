@@ -40,8 +40,8 @@ Expected RGBA bytes, in draw order, are `ff0000ff 0000ffff 00ff00ff ff0000ff`. A
 
 | Build | Pages | Maximum side per page | Total RGBA bytes | Maximum input bytes |
 | --- | ---: | ---: | ---: | ---: |
-| `--pages` | 10 | 2,048 | 41,943,040 | 59,768,956 |
-| `--pages --compact` | 4 | 512 | 4,194,304 | 5,308,492 |
+| `--pages` | 10 | 2,048 | 41,943,040 | 59,768,964 |
+| `--pages --compact` | 4 | 512 | 4,194,304 | 5,308,500 |
 
 These are storage and admission limits. Resident memory depends on the host and the other renderer buffers. The full page count and byte budget follow [Rune’s desktop retention limits](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-image/src/atlas.rs#L28-L40). Paint applies them to one frame. Compact uses a separate, smaller Metal profile. Cross-frame residency, eviction, animated updates, compressed images and GPU uploads remain open.
 
@@ -53,7 +53,7 @@ Give `rune.paint.scene` both `--mips PATH` and `--pages` to select and pack [nam
 
 For manually placed images, supply `pages` as an ordered list of `width`, `height`, `data` objects. Omit `textures` and `images`. In each kind 7 record, the first element of `params` is a zero-based page number. The `uv` rectangle is local to that page. The other parameters keep their [sampling and color meanings](README.md#rgba-images).
 
-The encoder chooses `KRS6` for CPU clips and `KRI5` for device clips. Both retain the 40-byte header, glyph bytes, 128-byte records and optional backdrop matrices. Immediately after glyph bytes, store the page count as a little-endian u32. Each page starts with two little-endian u32 dimensions followed by exactly four bytes per pixel in row order. Empty pages are invalid. The [reader](page_reader.kn) checks cumulative bytes before each payload. Paint [binds the selected page](pages.kn) when validating a record and again when replaying each layer strip. A malformed scene returns status 64 without a partial frame. The native host returns 2 for input larger than its packet limit.
+The encoder chooses `KRS6` for CPU clips and `KRI5` for device clips. Both retain the 40-byte header, glyph bytes, 128-byte records and optional backdrop matrices. Device scenes with [fade stops](README.md#fade-masks) use `KRI7` and insert two little-endian u32 curve words after the glyph bytes. After the glyphs and any curve words, store the page count as a little-endian u32. Each page starts with two little-endian u32 dimensions followed by exactly four bytes per pixel in row order. Empty pages are invalid. The [reader](page_reader.kn) checks cumulative bytes before each payload. Paint [binds the selected page](pages.kn) when validating a record and again when replaying each layer strip. A malformed scene returns status 64 without a partial frame. The native host returns 2 for input larger than its packet limit.
 
 ## Verify
 

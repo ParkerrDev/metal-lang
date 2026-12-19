@@ -53,8 +53,11 @@
     var i = 0;
     while i < 28 {
       let v = field(i);
-      if !isfinite(v) || fabs(v) > f32(1000000) {
-        return 1;
+      if !isfinite(v) { return 1; }
+      if (i == 8 || i == 9) && stop_layer() != 0 {
+        if v < f32(0) || v > f32(16777214) || floor32(v) != v { return 1; }
+      } else {
+        if fabs(v) > f32(1000000) { return 1; }
       }
       i = i + 1;
     }
@@ -80,7 +83,7 @@
     if kind != 2 && kind != 3 && field(16) < f32(0) {
       return 1;
     }
-    if kind == 8 && field(19) == f32(5) {
+    if kind == 8 && (field(19) == f32(5) || stop_layer() != 0) {
       if field(11) < f32(0) || field(11) > f32(1) {
         return 1;
       }
@@ -270,6 +273,11 @@
     cpu_clip = 1;
     # KRS4 and KRI3 add an RGBA page after the glyph atlas.
     # KRS5 and KRI4 permit backdrop records and an optional RGBA page.
+    # KRI6 adds frame stop words immediately after the glyph atlas.
+    if width == 910774859 {
+      allow_stops = 1;
+      width = 877220427;
+    }
     if width == 894653003 || width == 877220427 {
       allow_backdrop = 1;
     }
@@ -300,6 +308,14 @@
     }
     if tagged && scene_start(width * height) != 0 {
       return 64;
+    }
+    if allow_stops != 0 {
+      if receive(8) == 0 { return 64; }
+      frame_lo = load32(packet, 0);
+      frame_hi = load32(packet, 4);
+      if frame_lo > 16777214 || frame_hi > 16777214 { return 64; }
+      frame_lo = clip_stop_word(frame_lo);
+      frame_hi = clip_stop_word(frame_hi);
     }
     if rgba && read_images() != 0 {
       return 64;

@@ -1,0 +1,293 @@
+  # Consume one optional space after each marker. Stop at the enclosing
+  # depth inside fences, where another greater-than sign is literal code.
+  proc md_prefix_at(p,e,limit,base,rest) {
+    md_prefix_depth = 0;
+    md_prefix_columns = base;
+    md_prefix_rest = rest;
+    var pos = p;
+    while pos < e && md_prefix_depth < limit {
+      let q = md_strip_columns(pos,e,md_prefix_columns+md_prefix_rest,4-md_prefix_rest);
+      let indent = md_prefix_rest+md_scanned_columns;
+      if indent > 3 || q == e || ar[q] != 62 { return pos; }
+      md_prefix_columns = md_prefix_columns+indent+1;
+      md_prefix_rest = 0;
+      pos = q + 1;
+      if pos < e && (ar[pos] == 32 || ar[pos] == 9) {
+        if ar[pos] == 9 {
+          md_prefix_rest = 3 - md_prefix_columns % 4;
+          if pos >= md_tab_begin && pos < md_tab_end {
+            md_prefix_rest = md_tab_width[pos-md_tab_begin]-1;
+          }
+        }
+        md_prefix_columns = md_prefix_columns + 1;
+        pos = pos + 1;
+      }
+      md_prefix_depth = md_prefix_depth + 1;
+    }
+    return pos;
+  }
+
+  proc md_prefix(p,e,limit) { return md_prefix_at(p,e,limit,0,0); }
+
+  proc md_quote_columns(s,first) {
+    let stop = md_strip_columns(s,first,md_prefix_columns+md_prefix_rest,4*(first-s));
+    if stop != first { fail("invalid Markdown quote indentation"); }
+    return md_prefix_rest+md_scanned_columns;
+  }
+
+  # A paragraph can continue with fewer markers. A new block, blank
+  # line or missing fence prefix instead returns to the outer context.
+  proc md_continues(s, e, end) {
+    let q = md_spaces(s, e);
+    if md_tail(q, e) == 0 { return 0; }
+    if q - s > 3 { return 1; }
+    if md_list_stop(q, e, end) == 1 || md_marker_at(q, e) == 1 { return 0; }
+    return 1;
+  }
+
+  proc md_quote_line(q, e, end) {
+    if md_fence_width > 0 {
+      if md_quote_indent <= 3 {
+        let n = md_run(q, e, md_fence_marker);
+        let tail = e - q - n - md_run(q + n, e, 32);
+        if md_closes(md_fence_width, n, tail) == 1 { md_fence_width = 0; }
+      }
+      return 0;
+    }
+    let prior = md_lazy;
+    md_lazy = 0;
+    if md_tail(q, e) == 0 { return 0; }
+    if md_quote_indent > 3 { md_lazy = prior; return 0; }
+    if ar[q] == 96 || ar[q] == 126 {
+      let n = md_run(q, e, ar[q]);
+      if n >= 3 && md_fence_body(q+n, end, ar[q]) >= 0 {
+        md_fence_width = n;
+        md_fence_marker = ar[q];
+        return 0;
+      }
+    }
+    if prior == 1 && (ar[q] == 61 || ar[q] == 45) {
+      if md_tail(q + md_run(q, e, ar[q]), e) == 0 { return 0; }
+    }
+    # A paragraph inside a quoted list item may continue on a line
+    # that omits the child marker. Keep the parent list column alive.
+    if md_quote_count > 0 && ar[q] == 62 {
+      var body = q;
+      while body < e && ar[body] == 62 { body = md_spaces(body+1,e); }
+      md_lazy = md_continues(body,e,end);
+      return 0;
+    }
+    if md_list_stop(q, e, end) == 0 { md_lazy = 1; }
+    return 0;
+  }
+
+  proc md_quote_reset() {
+    md_fence_width = 0;
+    md_quote_column = 0;
+    md_quote_count = 0;
+    md_quote_indented = 0;
+    md_quote_html = 0;
+    md_lazy = 0;
+    md_quote_candidate = 0;
+    md_quote_table = 0;
+    return 0;
+  }
+
+  # Keep the quote stack separate from any enclosing list rows.
+  proc md_quote_body(s,e,end) {
+    let first = md_trim_left(s,e);
+    md_quote_indent = md_quote_columns(s,first);
+    if first == e { return e; }
+    if md_fence_width > 0 && md_quote_indent < md_quote_column { md_fence_width = 0; }
+    if md_quote_indent < md_quote_column {
+      if md_lazy == 1 && md_continues(first,e,end) == 1 { return first; }
+      var count = md_quote_count;
+      var column = md_quote_column;
+      while count > 0 && md_quote_indent < column {
+        count = count-1;
+        column = md_quote_stack[count];
+      }
+      # An outdented fence can still reach a parent item. Measure its
+      # indentation from that item before accepting a lazy continuation.
+      if md_lazy == 1 && md_quote_indent-column >= 4 {
+        return first;
+      }
+      md_quote_count = count;
+      md_quote_column = column;
+    }
+    var mark = first;
+    while md_fence_width == 0 && md_quote_indent-md_quote_column < 4 &&
+          md_marker_column(mark,e,md_prefix_columns+md_quote_indent) == 1 {
+      if md_quote_count >= len(md_quote_stack) { fail("too many Markdown items"); }
+      md_quote_stack[md_quote_count] = md_quote_column;
+      md_quote_count = md_quote_count+1;
+      md_quote_column = md_quote_indent+md_padding;
+      if md_literal_start > 0 {
+        md_quote_indent = 4;
+        return md_literal_start;
+      }
+      md_quote_indent = md_quote_column;
+      mark = md_body;
+    }
+    md_quote_indent = md_quote_indent-md_quote_column;
+    return mark;
+  }
+
+  proc md_quote_html_line(s,e,end) {
+    md_lazy = 0;
+    md_quote_table = 0;
+    md_quote_candidate = 0;
+    let lf = findbyte(ar,e,end-e,10);
+    if md_quote_html < 9 && md_html_closed(s,lf,md_quote_html) == 1 { md_quote_html = 0; }
+    return md_min(lf+1,end);
+  }
+
+  # Both passes must skip the same bytes. Recognize HTML after list
+  # markers, then leave all apparent markers inside the block untouched.
+  proc md_quote_next(s, e, end, depth) {
+    # Missing markers can only continue prose. They cannot open a fence
+    # or change the active list columns.
+    if md_prefix_depth < depth { return md_after_line(e,end); }
+    if md_quote_indented == 1 && md_tail(s,e) == 0 {
+      return md_min(findbyte(ar,e,end-e,10)+1,end);
+    }
+    md_quote_indented = 0;
+    if md_quote_html > 0 {
+      let first = md_trim_left(s,e);
+      if first == e && md_quote_html >= 9 { md_quote_html = 0; }
+      if first < e && md_quote_columns(s,first) < md_quote_column { md_quote_html = 0; }
+      if md_quote_html > 0 { return md_quote_html_line(s,e,end); }
+    }
+    let count = md_quote_count;
+    let body = md_quote_body(s,e,end);
+    if md_fence_width == 0 && md_quote_indent < 4 && body < e && ar[body] == 60 {
+      var prose = md_lazy;
+      if count != md_quote_count || body != md_trim_left(s,e) { prose = 0; }
+      md_quote_html = md_html_open(body,e,prose);
+      if md_quote_html > 0 { return md_quote_html_line(body,e,end); }
+    }
+    let indented = md_quote_table == 0 && md_lazy == 0 && md_quote_indent >= 4 && body < e;
+    if indented { md_quote_indented = 1; }
+    let prior = md_lazy;
+    md_quote_line(body, e, end);
+    # An unmarked line after a table cannot be a lazy paragraph.
+    if md_quote_table == 1 {
+      if md_continues(s, e, end) == 0 { md_quote_table = 0; }
+    } else {
+      if md_quote_candidate > 0 && md_separator(s, e, 0) == md_quote_candidate { md_quote_table = 1; }
+    }
+    if md_quote_table == 1 { md_lazy = 0; }
+    md_quote_candidate = 0;
+    if prior == 0 && md_lazy == 1 && findbyte(ar, s, e - s, 124) < e {
+      md_quote_candidate = md_split(s, e);
+    }
+    if md_fence_width > 0 || indented {
+      return md_min(findbyte(ar, e, end - e, 10) + 1, end);
+    }
+    return md_after_line(e, end);
+  }
+
+  proc md_reaches_item(s,e) {
+    let first = md_trim_left(s,e);
+    var column = md_quote_column;
+    if md_quote_count > 1 { column = md_quote_stack[1]; }
+    if md_quote_columns(s,first) < column { return 0; }
+    return 1;
+  }
+
+  # One contiguous segment at a single depth. Return source offsets so
+  # the original document is still available for selection and copying.
+  proc md_quote_run(start, end) {
+    md_kind = 6;
+    md_start = start;
+    md_quote_reset();
+    var p = start;
+    while p < end {
+      let e = md_eol(p, end);
+      var limit = e - p;
+      if md_fence_width > 0 || md_quote_html > 0 { limit = md_quote_depth; }
+      var s = md_prefix(p, e, limit);
+      if (md_fence_width > 0 || md_quote_html > 0) && md_quote_column > 0 {
+        let first = md_trim_left(s,e);
+        if first < e && md_quote_columns(s,first) < md_quote_column {
+          md_fence_width = 0;
+          md_quote_html = 0;
+          s = md_prefix(p,e,e-p);
+        }
+      }
+      # A marker at the list content column belongs to the item. Leave
+      # it in the projected body for the list parser to consume.
+      if p != start && md_quote_count > 0 && md_prefix_depth > md_quote_depth {
+        s = md_prefix(p,e,md_quote_depth);
+        if md_reaches_item(s,e) == 0 { s = md_prefix(p,e,e-p); }
+      }
+      if p == start { md_quote_depth = md_prefix_depth; }
+      if md_prefix_depth > md_quote_depth ||
+         (md_prefix_depth < md_quote_depth && (md_lazy == 0 || md_continues(s, e, end) == 0)) {
+        md_stop = p;
+        return p;
+      }
+      p = md_quote_next(s, e, end, md_quote_depth);
+    }
+    md_stop = end;
+    return end;
+  }
+
+  # The first line begins after a marker or at the explicit quote. Later
+  # lines must reach the owning item's content column to open a prefix.
+  proc md_item_prefix(p,e,first,column,limit) {
+    var at = p;
+    var rest = 0;
+    if p != first || ar[p] != 62 {
+      at = md_strip_columns(p,e,0,column);
+      if md_scanned_columns < column {
+        md_prefix_depth = 0;
+        md_prefix_rest = 0;
+        md_prefix_columns = 0;
+        return p;
+      }
+      rest = md_scanned_columns-column;
+    }
+    return md_prefix_at(at,e,limit,column,rest);
+  }
+
+  # Retain a source interval for every constant-depth segment. A lazy
+  # continuation may omit markers, but cannot introduce another block.
+  proc md_quoted_item(owner,p,q,end) {
+    let i = md_part(owner,q,q);
+    md_items[i].block = 10;
+    if i > md_floor && md_items[i-1].block == 10 && md_owner(i-1) == owner &&
+       md_items[i-1].stop == p { md_items[i].extra = 1; }
+    md_quote_reset();
+    var pos = q;
+    while pos < end {
+      let e = md_eol(pos,end);
+      var limit = e-pos;
+      if md_fence_width > 0 || md_quote_html > 0 { limit = md_item_depth[i]; }
+      var body = md_item_prefix(pos,e,q,md_items[i].column,limit);
+      if (md_fence_width > 0 || md_quote_html > 0) && md_quote_column > 0 {
+        let first = md_trim_left(body,e);
+        if first < e && md_quote_columns(body,first) < md_quote_column {
+          md_fence_width = 0;
+          md_quote_html = 0;
+          limit = e-pos;
+          body = md_item_prefix(pos,e,q,md_items[i].column,limit);
+        }
+      }
+      # Preserve the child's marker for the next list scan.
+      if pos != q && md_quote_count > 0 && md_prefix_depth > md_item_depth[i] {
+        body = md_item_prefix(pos,e,q,md_items[i].column,md_item_depth[i]);
+        if md_reaches_item(body,e) == 0 { body = md_item_prefix(pos,e,q,md_items[i].column,limit); }
+      }
+      if pos == q { md_item_depth[i] = md_prefix_depth; }
+      if md_prefix_depth > md_item_depth[i] ||
+         (md_prefix_depth < md_item_depth[i] && (md_lazy == 0 ||
+          (md_lazy_byte(md_trim_left(body,e)) == 0 && md_continues(body,e,end) == 0))) {
+        md_items[i].stop = pos;
+        return pos;
+      }
+      pos = md_quote_next(body,e,end,md_item_depth[i]);
+    }
+    md_items[i].stop = end;
+    return end;
+  }

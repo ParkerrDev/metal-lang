@@ -1,0 +1,50 @@
+  # clip.wgsl converts the stop uniforms with u32(value + 0.5).
+  # At 2^23 a binary32 tie rounds odd words to the next integer.
+  proc clip_stop_word(v) {
+    if v>=8388608 { return v+v%2; }
+    return v;
+  }
+
+  # Rune packs three interior (position, alpha) pairs in two 24-bit
+  # words. The last segment ends at full opacity at the far edge.
+  proc clip_stop_ramp(d:f32,width_:f32,lo_,hi_):f32 {
+    if width_==f32(0) { return clip_ramp(d,width_,1); }
+    let w=clip_abs(width_);
+    if d>=w { return f32(1); }
+    if d<=f32(0) { return f32(0); }
+    let x=d*(f32(1)/w);
+    var px=f32(0);
+    var py=f32(0);
+    var i=0;
+    while i<4 {
+      var t=200;
+      var a=200;
+      if i==0 { t=lo_%256; a=lo_/256%256; }
+      if i==1 { t=lo_/65536; a=hi_%256; }
+      if i==2 { t=hi_/256%256; a=hi_/65536; }
+      let nx=f32(t)*(f32(1)/f32(200));
+      let ny=f32(a)*(f32(1)/f32(200));
+      if x<=nx {
+        let span_=nx-px;
+        if span_<=f32(1)/f32(1000000) { return ny; }
+        let f=(x-px)*(f32(1)/span_);
+        # Round the first product plus the second term as one operation.
+        return f32(f64(py)*f64(f32(1)-f)+f64(ny*f));
+      }
+      px=nx;
+      py=ny;
+      i=i+1;
+    }
+    return f32(1);
+  }
+
+  proc clip_packed_edge(d:f32,width_:f32,origin_,lo_,hi_):f32 {
+    let offset_=f32(origin_%128)*(f32(1)/f32(127));
+    if origin_<128 { return clip_shift(d,width_,offset_,1); }
+    if origin_==255 { return clip_ramp(d,f32(0),1); }
+    let soft_=clip_stop_ramp(d+offset_*clip_abs(width_),width_,lo_,hi_);
+    if origin_==128 { return soft_; }
+    let hard_=clip_ramp(d,f32(0),1);
+    if hard_<soft_ { return hard_; }
+    return soft_;
+  }

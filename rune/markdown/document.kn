@@ -1,0 +1,241 @@
+  # Try tables only at the start of an item or a new paragraph. A
+  # delimiter on the next line cannot interrupt a continuing paragraph.
+  proc md_item_prose(i,e,end) {
+    let stop = md_table_scan(md_items[i].start,e,end,md_items[i].column);
+    if stop < 0 { return md_after_line(e,end); }
+    md_items[i].block = 9;
+    md_items[i].stop = stop;
+    return stop;
+  }
+
+  proc md_list_line(p,q,e,end,blank) {
+    let indent = md_columns_before(p,q);
+    let prev = md_count-1;
+    var owner = md_owner(prev);
+    if indent == 0 { owner = -1; }
+    var fresh = blank;
+    if prev >= md_floor && (md_items[prev].block != 0 || md_items[prev].start == md_items[prev].stop) { fresh = 1; }
+    if prev >= md_floor && fresh == 0 && md_lazy_byte(q) == 1 {
+      md_items[prev].stop = e;
+      return md_after_line(e,end);
+    }
+    # Lazy prose may repeat at a shallow indent after a very deep chain.
+    # Only block openers and fresh lines need an ancestor search.
+    if fresh == 0 && owner >= 0 && indent < md_items[owner].column &&
+       ar[q] != 60 && ar[q] != 96 && ar[q] != 126 && ar[q] != 35 && ar[q] != 62 && md_rule(q,e) == 0 { owner = -1; }
+    while owner >= 0 && indent < md_items[owner].column {
+      owner = md_items[owner].parent;
+    }
+    if owner >= 0 {
+      let extra = indent-md_items[owner].column;
+      if extra < 4 && ar[q] == 62 { return md_quoted_item(owner,p,p,end); }
+      let next = md_list_block(owner,p,q,e,end,extra,fresh);
+      if next >= 0 { return next; }
+      if extra >= 4 {
+        md_items[prev].stop = e;
+        return md_after_line(e,end);
+      }
+    }
+    # Four columns cannot open a new root block in continuing prose,
+    # even when the preceding marker has a wider content column.
+    if owner < 0 && fresh == 0 && prev >= md_floor && indent >= 4 {
+      md_items[prev].stop = e;
+      return md_after_line(e,end);
+    }
+    if md_list_stop(q,e,end) == 1 { return p; }
+    if md_marker_column(q,e,indent) == 1 {
+      if md_item_line(indent,e,fresh) == 0 { return p; }
+      if md_count > prev+1 {
+        let i = md_count-1;
+        let body = md_items[i].start;
+        if md_items[i].block == 7 {
+          # The first line starts after five columns of padding.
+          # Only later lines need their indentation removed.
+          let first = md_min(findbyte(ar,e,end-e,10)+1,end);
+          let next = md_list_code(i,first,end,0,0,md_items[i].extra);
+          md_items[i].start = body;
+          return next;
+        }
+        if body < e && ar[body] == 62 { return md_quoted_item(i,p,body,end); }
+        if body < e && md_items[i].state == 0 {
+          let next = md_list_block(i,body,body,e,end,0,0);
+          if next >= 0 { return next; }
+        }
+        return md_item_prose(i,e,end);
+      }
+    } else {
+      if fresh == 1 {
+        if owner < 0 { return p; }
+        let part = md_part(owner,q,e);
+        return md_item_prose(part,e,end);
+      } else { md_items[prev].stop = e; }
+    }
+    return md_after_line(e,end);
+  }
+
+  # A resolved reference definition can expose a table that ends
+  # before a formerly lazy continuation. Resume with its owning stack.
+  proc md_list_tail(start,end) {
+    var p = start;
+    var blank = 0;
+    while p < end {
+      let e = md_eol(p,end);
+      let q = md_trim_left(p,e);
+      if q == e {
+        blank = 1;
+        p = md_after_line(e,end);
+      } else {
+        let next = md_list_line(p,q,e,end,blank);
+        if next == p { md_stop = p; return p; }
+        p = next;
+        blank = 0;
+        # During reference resolution keep one unfinished line ahead.
+        # Raw scanners leave the limit at zero and read the whole list.
+        if md_list_limit > 0 && md_count >= md_list_limit && p < end {
+          md_list_limit = -1;
+          md_stop = p;
+          return p;
+        }
+      }
+    }
+    md_stop = end;
+    return end;
+  }
+
+  # A top-level list owns a contiguous range. Rows are in document order.
+  proc md_list(start, end) {
+    md_kind = 5;
+    md_input_end = end;
+    md_start = start;
+    md_count = md_floor;
+    return md_list_tail(start,end);
+  }
+
+  proc md_display_trim(p,e) {
+    var q = e;
+    while q > p && (ar[q-1] == 32 || ar[q-1] == 9) { q = q-1; }
+    return q;
+  }
+
+  # A standalone opener protects TeX from list, quote and setext rules.
+  # Do not publish a range until a nonempty body has a matching closer.
+  proc md_display_block(q,e,end) {
+    let width = md_display_trim(q,e)-q;
+    if width < 1 || width > 2 { return 0; }
+    let marker = ar[q];
+    if marker == 92 && (width != 2 || ar[q+1] != 91) { return 0; }
+    if marker == 36 && width == 2 && ar[q+1] != 36 { return 0; }
+    # Repeated unmatched bracket openers can start many paragraphs.
+    # No earlier scan through these lines found a bracket closer.
+    if marker == 92 && q < md_bracket_miss { return 0; }
+    let body = md_after_line(e,end);
+    var p = body;
+    while p < end {
+      let stop = md_eol(p,end);
+      if marker == 92 { md_bracket_miss = stop; }
+      let a = md_trim_left(p,stop);
+      if a == stop { return 0; }
+      if ar[a] == marker && md_display_trim(a,stop)-a == width {
+        if width == 1 || (marker == 36 && ar[a+1] == 36) || (marker == 92 && ar[a+1] == 93) {
+          if p == body { return 0; }
+          md_kind = 2;
+          md_start = body;
+          md_stop = p;
+          return md_after_line(stop,end);
+        }
+      }
+      if a-p < 4 && md_four(p,stop) < 0 && (ar[a] == 96 || ar[a] == 126) {
+        let n = md_run(a,stop,ar[a]);
+        if n >= 3 && md_fence_body(a+n,stop,ar[a]) >= 0 { return 0; }
+      }
+      p = md_after_line(stop,end);
+    }
+    return 0;
+  }
+
+  # Return the next unread offset. Results live until the next call.
+  proc md_read_block(start, end) {
+    md_kind = 0;
+    md_count = md_floor;
+    md_opener = 0;
+    md_quote_depth = 0;
+    md_indent = 0;
+    md_level = 0;
+    md_start = start;
+    md_stop = start;
+    var p = start;
+    while p < end {
+      let e = md_eol(p, end);
+      let q = md_spaces(p, e);
+      if md_tail(q, e) == 0 {
+        if md_kind == 1 { return md_after_line(e, end); }
+      } else {
+        if md_kind == 0 && md_four(p, e) >= 0 { return md_indented(p, end); }
+        if q - p < 4 {
+          if md_kind == 0 && (ar[q] == 36 || ar[q] == 92) {
+            let display = md_display_block(q,e,end);
+            if display > 0 { return display; }
+          }
+          if ar[q] == 60 {
+            let html = md_html_open(q,e,md_kind);
+            if html > 0 {
+              if md_kind == 1 { return p; }
+              return md_html_block(p,q,end,html);
+            }
+          }
+          if ar[q] == 62 {
+            if md_kind == 1 { return p; }
+            return md_quote_run(p, end);
+          }
+          let next = md_special(p, q, e, md_after_line(e, end));
+          if next >= 0 { return next; }
+          if md_marker_at(q, e) == 1 {
+            if md_kind == 0 { return md_list(p, end); }
+            if md_body < e && (md_number == -1 || md_number == 1) { return p; }
+          }
+        }
+        if q - p < 4 && (ar[q] == 96 || ar[q] == 126) {
+          let width = md_run(q, e, ar[q]);
+          let info = q + width;
+          var body = -1;
+          if width >= 3 { body = md_fence_body(info, end, ar[q]); }
+          if body >= 0 {
+            if md_kind == 1 { return p; }
+            md_opener = 0-q-1;
+            md_indent = md_columns_before(p,q);
+            return md_code(body, end, ar[q], width);
+          }
+        }
+        if md_kind == 0 {
+          let table_end = md_table(p, e, end);
+          if table_end >= 0 { return table_end; }
+          md_start = p;
+        }
+        md_kind = 1;
+        md_stop = e;
+      }
+      p = md_after_line(e, end);
+    }
+    return end;
+  }
+
+  proc md_scan_next(start,end) {
+    let next = md_read_block(start,end);
+    if md_kind == 1 {
+      let a = md_trim_left(md_start,md_stop);
+      if a < md_stop && ar[a] == 36 {
+        let b = md_display_trim(a,md_stop);
+        if md_display_end(a,b) == b {
+          md_kind = 2;
+          md_start = a+2;
+          md_stop = b-2;
+        }
+      }
+    }
+    return next;
+  }
+
+  proc md_next(start,end) {
+    md_bracket_miss = 0;
+    return md_scan_next(start,end);
+  }

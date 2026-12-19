@@ -21,6 +21,7 @@ tx_error:
     lea rsi,[rip+.Ltask_message]
     mov edx,tx_end-.Ltask_message
     syscall
+tx_die:
     mov eax,231
     .byte 0xbf
 tx_status: .long 2
@@ -29,6 +30,18 @@ tx_status: .long 2
 .Ltask_message:
     .ascii "kern: task failed (I/O, range or overflow)\n"
 tx_end:
+
+# A statement failure shares the configured exit with a checked fault.
+tx_statement:
+    jmp 1f
+.Lstatement_message:
+    .ascii "kern: procedure called as a statement returned nonzero\n"
+1:  mov eax,1
+    mov edi,2
+    lea rsi,[rip+.Lstatement_message]
+    mov edx,1b-.Lstatement_message
+    syscall
+tx_statement_end:
 
 # Fixed runtime fields are storage size, main offset, signal setup and
 # failure handler offsets. No field is consulted until the CRC agrees.
@@ -80,6 +93,8 @@ tx_finish:
 
 .include "native/task/fs-x86_64.s"
 .include "native/task/proc-x86_64.s"
+.include "native/task/tty-x86_64.s"
+.include "native/task/mark-x86_64.s"
 .include "native/task/files-x86_64.s"
 tx_interrupt:
     sub rsp,32

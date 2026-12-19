@@ -1,0 +1,24 @@
+  proc au_slot(i) {
+    if i<256 { return au_slot_0[i-0]; }
+    return au_slot_1[i-256];
+  }
+  proc au_vocab(i) {
+    if i<256 { return au_vocab_0[i-0]; }
+    if i<512 { return au_vocab_1[i-256]; }
+    if i<768 { return au_vocab_2[i-512]; }
+    if i<1024 { return au_vocab_3[i-768]; }
+    if i<1280 { return au_vocab_4[i-1024]; }
+    if i<1536 { return au_vocab_5[i-1280]; }
+    return au_vocab_6[i-1536];
+  }
+  proc au_xid(i) {
+    if i<256 { return au_xid_0[i-0]; }
+    if i<512 { return au_xid_1[i-256]; }
+    if i<768 { return au_xid_2[i-512]; }
+    if i<1024 { return au_xid_3[i-768]; }
+    if i<1280 { return au_xid_4[i-1024]; }
+    if i<1536 { return au_xid_5[i-1280]; }
+    if i<1792 { return au_xid_6[i-1536]; }
+    return au_xid_7[i-1792];
+  }
+  proc au_xid_len() { return 1899; }

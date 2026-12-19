@@ -1,0 +1,38 @@
+  proc md_cell_entry(i) {
+    if i<256 { return md_cell_data0[i]; }
+    return md_cell_data1[i-256];
+  }
+
+  proc md_cell_class(c) {
+    if c<4352 || c>=262144 { return 0; }
+    let page_=md_cell_pages[c/1024];
+    var lo=page_%512;
+    var hi=page_/512;
+    while lo+1<hi {
+      let mid=(lo+hi)/2;
+      if md_cell_entry(mid)/4<=c { lo=mid; }
+      else { hi=mid; }
+    }
+    return md_cell_entry(lo)%4;
+  }
+
+  # One complete grapheme in gb_text. Tabs start from the logical line,
+  # independent of subsequent visual wraps.
+  proc md_cell_span(p,end,column_) {
+    let c=gb_scalar(p);
+    if c==9 { return 4-column_%4; }
+    if c<32 || c==127 || c==173 || c==1564 || c==8203 || c==8206 || c==8207 ||
+       (c>=8234 && c<=8238) || (c>=8288 && c<=8292) || (c>=8294 && c<=8297) || c==65279 { return 0; }
+    if c<128 && end==p+1 { return 1; }
+    var vs_=0;
+    var regional_=0;
+    var q=p;
+    while q<end {
+      let ch=gb_scalar(q);
+      if ch==65038 { vs_=15; }
+      if ch==65039 { vs_=16; }
+      if ch>=127462 && ch<=127487 { regional_=regional_+1; }
+      q=q+gb_size(ch);
+    }
+    return md_cell_count(md_cell_class(c),regional_,vs_);
+  }

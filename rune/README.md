@@ -88,6 +88,9 @@ Each row is a piece of an upstream library. The tests exercise external laws and
 | [Justification](justify) | Space and tracking adjustments, residual width and line fitness |
 | [Input composition](ime) | Preedit events, UTF-8 cursor boundaries and clause targets |
 | [Clipboard](clipboard) | Plain-text copy and cut plans, sanitization and multi-caret paste routing |
+| [Markdown](markdown) | Paragraphs, headings, rules, nested quotes, lists, tables, tasks and code, checked on both CPUs |
+| [Syntax highlighting](highlights) | 80 named lexers, automatic fallback, incremental line reuse and UTF-8 color ranges on both CPUs |
+| [SVG path data](svg) | Provider SVG documents, path commands, cubic records, flattened subpaths, round strokes, solid and gradient fills, Gaussian blur, mask sampling and compositing on both CPUs |
 | [Editing](edit) | Multi-caret UTF-8 copy, cut, paste, typing, undo and redo, paired edit planning and selection snapping |
 | [Text field](field) | Key dispatch, caret and word motion, Backspace clusters and single-caret edits, replayed against 93,600 upstream keys |
 | [Anchored overlays](anchor) | Popover and menu placement with side and alignment flips, and fit bounds, replayed against 4,200 upstream placements |

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import pages
 from .capacity import COMPACT, FULL
-from .packing import pack_clip
+from .packing import STOP_BIAS, pack_clip
 from .srgb import f
 
 HEADER = struct.Struct("<4s5I4f")
@@ -25,12 +25,32 @@ def components(vector, size, name):
     return tuple(map(f, vector))
 
 
+def stop_words(values):
+    if not isinstance(values, (list, tuple)) or len(values) != 2 or any(
+        type(v) not in (int, float) or not 0 <= v < 16777215 or int(v) != v
+        for v in values
+    ):
+        raise ValueError("expected two packed stop words below 0xffffff")
+    return tuple(map(int, values))
+
+
 def record(primitive, *, cpu=True, native_turn=False):
     turn = primitive.get("turn")
-    values = [v for name in FIELDS for v in components(primitive[name], 4, name)]
+    _, kind, _, mode = components(primitive["params"], 4, "params")
+    layer_curve = kind == 8 and mode == 9
+    if layer_curve and cpu:
+        raise ValueError("layer stop tables require native clips")
+    values = []
+    for name in FIELDS:
+        vector = primitive[name]
+        if name == "fill" and layer_curve:
+            values.extend(stop_words(vector[:2]))
+            values.extend(components(vector[2:], 2, name))
+        else:
+            values.extend(components(vector, 4, name))
     plain = values[17] == 8 and values[19] == 0
     if values[17] == 8 and values[19] not in (3, 5):
-        if values[19] not in (0, 1) or min(values[12:16]) < 0 < max(values[12:16]):
+        if values[19] not in (0, 1, 9) or min(values[12:16]) < 0 < max(values[12:16]):
             raise ValueError("invalid layer mode or mixed clip curves")
         if native_turn:
             if primitive.get("clip_radii") is None:
@@ -95,8 +115,15 @@ def pack(scene, *, cpu=True, compact=False):
         )
     filtered = False
     backdrop = False
+    stops = "fade_stops" in scene
     for item in primitives:
-        _, kind, sigma, _ = components(item["params"], 4, "params")
+        _, kind, sigma, mode = components(item["params"], 4, "params")
+        if kind == 8 and mode == 9:
+            stops = True
+        if not cpu and "fade" in item and any(
+            width > STOP_BIAS for width in components(item["fade"], 4, "fade")
+        ):
+            stops = True
         if kind == 13:
             backdrop = True
         if kind == 8 and sigma > 0:
@@ -122,10 +149,18 @@ def pack(scene, *, cpu=True, compact=False):
         images = images or bytes(8)
     if paged:
         tag = pages.CPU if cpu else pages.DEVICE
+    uniforms = b""
+    if stops:
+        if cpu:
+            raise ValueError("frame stop tables require native clips")
+        uniforms = struct.pack("<II", *stop_words(scene.get("fade_stops", (0, 0))))
+        tag = b"KRI7" if paged else b"KRI6"
+        images = images or bytes(8)
     header = HEADER.pack(tag, w, h, count, aw, ah, *scene["clear"])
     return (
         header
         + bytes(atlas["data"])
+        + uniforms
         + images
         + b"".join(record(p, cpu=cpu, native_turn=native_turn) for p in primitives)
     )

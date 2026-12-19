@@ -1,0 +1,131 @@
+  # Following md_emphasis, negative entries in the former bracket stack
+  # denote opens (-1), closes (-2) and opaque bytes (-3). Positive entries
+  # are exclusive absolute ends of accepted math spans at their openers.
+  proc md_math_element(s,a,b,end) {
+    if ar[a] == 60 {
+      var q = a;
+      while q < end { md_brackets[q-s] = -3; q = q+1; }
+    } else {
+      md_brackets[a-s] = -1;
+      if ar[a] == 33 { md_brackets[a+1-s] = 0; }
+      var q = b;
+      while q < end-1 { md_brackets[q-s] = 0; q = q+1; }
+      md_brackets[end-1-s] = -2;
+    }
+    return 0;
+  }
+
+  # Only around a complete element, or wholly inside one. Returning to
+  # depth zero after crossing a closing edge is insufficient.
+  proc md_math_balanced(s,a,b) {
+    var depth = 0;
+    var i = a;
+    while i < b {
+      let mark = md_brackets[i-s];
+      if mark == -1 { depth = depth+1; }
+      if mark == -2 {
+        if depth == 0 { return 0; }
+        depth = depth-1;
+      }
+      i = i+1;
+    }
+    if depth != 0 { return 0; }
+    return 1;
+  }
+
+  # Opaque spans bound searches. Only parens can escape a newline.
+  # An unsuccessful paren search returns the negative stop so the rest
+  # of the line never repeats the search for the same missing closer.
+  proc md_math_end(p,end,kind,suffix) {
+    var q = p+2;
+    var solid = 0;
+    if kind == 1 {
+      q = p+1;
+      if q >= end || md_math_blank(ar[q]) == 1 { return 0; }
+    }
+    if kind == 2 { return md_display_end(p,end); }
+    while q < end {
+      let c = ar[q];
+      if c == 10 {
+        if kind == 3 { return 0-q; }
+        return 0;
+      }
+      if kind == 3 && c == 92 && q+1 < end && ar[q+1] == 41 {
+        if solid == 1 { return q+2; }
+        return 0;
+      }
+      if c == 36 {
+        if kind == 1 {
+          var next = 0;
+          if q+1 < end { next = ar[q+1]; }
+          if md_math_close(solid,next,suffix) == 1 { return q+1; }
+          return 0;
+        }
+      }
+      if c == 92 && q+1 < end {
+        q = q+1;
+        if kind == 1 && ar[q] == 10 { return 0; }
+      }
+      if kind == 3 {
+        if c == 92 || md_math_blank(c) == 0 { solid = 1; }
+      } else { solid = 1-md_math_blank(ar[q]); }
+      q = q+1;
+    }
+    if kind == 3 { return 0-end; }
+    return 0;
+  }
+
+  proc md_math_run(s,first,end,suffix) {
+    var p = first;
+    var missing = 0;
+    while p < end {
+      var kind = 0;
+      if ar[p] == 36 {
+        if p+1 < end && ar[p+1] == 36 { kind = 2; }
+        else { if p == s || md_alnum(ar[p-1]) == 0 { kind = 1; } }
+      }
+      # Pulldown's first escaped Text event starts after the backslash.
+      if p > s && ar[p] == 92 && p+1 < end && ar[p+1] == 40 && p+2 > missing { kind = 3; }
+      var stop = 0;
+      if kind > 0 { stop = md_math_end(p,end,kind,suffix); }
+      if stop < 0 { missing = 0-stop; }
+      if stop > p {
+        if md_math_balanced(s,p,stop) == 1 {
+          md_brackets[p-s] = stop;
+          var i = p;
+          while i < stop {
+            if md_image_at[i-s] > 0 { md_images[md_image_at[i-s]-1].lift = 0; }
+            i = i+1;
+          }
+        }
+        p = stop;
+      } else {
+        if ar[p] == 36 { p = p+md_run(p,end,36); }
+        else { p = p+1+md_escape(p,end); }
+      }
+    }
+    return 0;
+  }
+
+  proc md_math(s,e,active_task,suffix) {
+    md_emphasis(s,e,active_task);
+    if md_math_active == 0 { return 0; }
+    var i = 0;
+    while i < md_link_count {
+      md_math_element(s,md_links[i].start,md_links[i].close,md_links[i].stop);
+      i = i+1;
+    }
+    i = 0;
+    while i < md_image_count {
+      md_math_element(s,md_images[i].start,md_images[i].close,md_images[i].stop);
+      i = i+1;
+    }
+    var p = s;
+    while p < e {
+      let start = p;
+      while p < e && md_brackets[p-s] != -3 { p = p+1; }
+      if p > start { md_math_run(s,start,p,suffix); }
+      p = p+1;
+    }
+    return 0;
+  }

@@ -1,0 +1,53 @@
+task {
+  buf wire[12];
+  include "rune/a11y/announcement_storage.kn"
+  include "rune/a11y/label_storage.kn"
+  include "rune/a11y/announcement.kn"
+  include "rune/a11y/labels.kn"
+  proc main() {
+    al_reset();
+    var tick_=0;
+    while tick_<100000 {
+      var j_=0;
+      while j_<12 {
+        let k_=read(0,wire,j_,12-j_);
+        if k_==0 { if j_==0 { return 0; } return 2; }
+        j_=j_+k_;
+      }
+      let op_=load32(wire,0); let p_=load32(wire,4); let n_=load32(wire,8);
+      if n_>4099 { return 2; }
+      j_=0;
+      while j_<n_ {
+        let k_=read(0,al_input,j_,n_-j_);
+        if k_==0 { return 2; }
+        j_=j_+k_;
+      }
+      var out_=0;
+      al_how=0;
+      if op_==0 { al_reset(); }
+      if op_==1 || op_==2 { if al_add(op_-1,p_,n_)<0 { return 3; } }
+      if op_==1 || op_==2 {
+        if al_count[0]+al_count[1]==0 && ann_current==0 {
+          var z_=1;
+          while z_<=81 { if al_end[z_]!=0 { return 4; } z_=z_+1; }
+        }
+      }
+      if op_==3 { al_merge(); }
+      if op_==4 { if al_commit(p_,tick_)!=0 { return 3; } out_=al_words(); }
+      if op_==5 { ann_done=1; if ann_advance(tick_)==1 { out_=al_words(); } }
+      if op_==6 { out_=al_clean(n_); }
+      if op_==7 { out_=al_strip(n_); }
+      if op_==8 { out_=al_request(0,p_); }
+      if op_==9 { out_=al_last(p_); }
+      if op_==10 { ann_sealed=1; }
+      if op_==11 && ann_recent(tick_)==1 { out_=al_label(ann_next(p_,tick_)); }
+      if out_<0 { return 3; }
+      wire[0]=al_count[0]; wire[1]=al_count[1]; wire[2]=al_how;
+      store32(wire,3,out_);
+      write(1,wire,0,7);
+      if out_>0 { write(1,al_output,0,out_); }
+      tick_=tick_+1;
+    }
+    return 2;
+  }
+}

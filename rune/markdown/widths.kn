@@ -1,0 +1,99 @@
+  # Divide the available width equally among unfixed columns. A minimum
+  # pulls the share down for others, a maximum pushes it up. Only freeze
+  # the side that cannot return to the allowed interval after redistribution.
+  proc md_equalize(count, available:f32) {
+    var left = count;
+    var room = available;
+    while left > 0 {
+      let share = room / f32(left);
+      var below = f32(0);
+      var above = f32(0);
+      var i = 0;
+      while i < count {
+        if md_fixed[i] == 0 {
+          if share < md_column_floor[i] { below = below + (md_column_floor[i] - share); }
+          if share > md_natural[i] { above = above + (share - md_natural[i]); }
+        }
+        i = i + 1;
+      }
+      let prior = left;
+      i = 0;
+      while i < count {
+        if md_fixed[i] == 0 {
+          var w = share;
+          if w < md_column_floor[i] { w = md_column_floor[i]; }
+          if w > md_natural[i] { w = md_natural[i]; }
+          md_width[i] = w;
+          if (below > above && share < md_column_floor[i]) || (above > below && share > md_natural[i]) ||
+             (below == above && (share <= md_column_floor[i] || share >= md_natural[i])) {
+            md_fixed[i] = 1;
+            room = room - w;
+            left = left - 1;
+          }
+        }
+        i = i + 1;
+      }
+      if left == prior { return 0; }
+    }
+    return 0;
+  }
+
+  # Fixed-width or scrolling views supply point widths including padding.
+  # Below the floor, preserve readable columns and let the caller clip.
+  proc md_auto_layout(count, available:f32, full, widest_first) {
+    if count < 0 || count > len(md_width) || full < 0 || full > 1 || widest_first < 0 || widest_first > 1 {
+      fail("invalid Markdown layout");
+    }
+    if !isfinite(available) || available < f32(0) { fail("invalid available width"); }
+    var hi = f32(0);
+    var lo = f32(0);
+    var i = 0;
+    while i < count {
+      if !isfinite(md_column_floor[i]) || !isfinite(md_natural[i]) || md_column_floor[i] < f32(0) || md_column_floor[i] > md_natural[i] {
+        fail("invalid Markdown column");
+      }
+      hi = hi + md_natural[i];
+      lo = lo + md_column_floor[i];
+      md_fixed[i] = 0;
+      i = i + 1;
+    }
+    if !isfinite(hi) { fail("Markdown width overflow"); }
+    var scale_ = f32(1);
+    if hi <= available {
+      if full == 1 && hi > f32(0) { scale_ = available / hi; }
+    } else {
+      if lo >= available || hi <= lo { scale_ = f32(0); } else {
+        if widest_first == 1 { return md_equalize(count, available); }
+        scale_ = (available - lo) / (hi - lo);
+      }
+    }
+    if !isfinite(scale_) { fail("Markdown scale overflow"); }
+    i = 0;
+    while i < count {
+      if hi <= available { md_width[i] = md_natural[i] * scale_; } else {
+        md_width[i] = md_column_floor[i] + (md_natural[i] - md_column_floor[i]) * scale_;
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # Fixed tables solve against the text measure, independently of the
+  # viewport. Return the outer width, retaining overflow at column floors.
+  proc md_fixed_table(count, text_:f32, inset_:f32, full, widest_first):f32 {
+    if !isfinite(text_) || !isfinite(inset_) || text_<f32(0) || inset_<f32(0) {
+      fail("invalid table measure");
+    }
+    var room_ = text_-inset_-inset_;
+    if room_<f32(0) { room_ = f32(0); }
+    md_auto_layout(count,room_,full,widest_first);
+    var i = 0;
+    var total_ = f32(0);
+    while i<count {
+      total_ = total_+md_width[i];
+      i = i+1;
+    }
+    total_ = total_+inset_+inset_;
+    if !isfinite(total_) { fail("invalid table extent"); }
+    return total_;
+  }

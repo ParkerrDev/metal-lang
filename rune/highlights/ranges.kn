@@ -1,0 +1,80 @@
+  proc hl_lookup(begin_,size_) {
+    if size_==0 || size_>32 { return 0; }
+    var p=70700;
+    while p<73600 && hl_table[p]>0 {
+      let n=hl_table[p];
+      if n==size_ {
+        var i=0;
+        while i<n {
+          var c=md_language[begin_+i];
+          if c>=65 && c<=90 { c=c+32; }
+          if c==hl_table[p+2+i] { i=i+1; }
+          else { i=n+1; }
+        }
+        if i==n { return hl_table[p+1]; }
+      }
+      p=p+2+n;
+    }
+    return 0;
+  }
+
+  proc hl_language() {
+    return hl_lookup(0,md_language_n);
+  }
+
+  # The lexer counts UTF-16 units. The desktop marks whole UTF-8 scalars.
+  proc hl_ranges(start,n) {
+    var p=load32(hl_mem,6);
+    let record_end=p+load32(hl_mem,10);
+    # ASCII offsets are identical in both encodings. Stop before the first
+    # eight-byte group with any high bit set.
+    var ascii_n=0;
+    while ascii_n+8<=n && bit(load64(ar,start+ascii_n),9259542123273814144u)==0u {
+      ascii_n=ascii_n+8;
+    }
+    var cursor=start;
+    var units=0;
+    var count=0;
+    var prev_stop=start;
+    var prev_style=0;
+    while p<record_end {
+      let goal_units=load32(hl_mem,p);
+      let capture_id=load32(hl_mem,p+4);
+      p=p+8;
+      var first=cursor;
+      if goal_units<=ascii_n { cursor=start+goal_units; units=goal_units; }
+      if goal_units<units { cursor=start; units=0; }
+      while cursor<start+n && units<goal_units {
+        let lead=ar[cursor];
+        units=units+1;
+        cursor=cursor+1;
+        if lead>=128 {
+          if lead>=240 { units=units+1; }
+          while cursor<start+n && ar[cursor]>=128 && ar[cursor]<192 { cursor=cursor+1; }
+        }
+      }
+      if capture_id>0 && capture_id<73 && first<cursor {
+        let style=hl_table[73600+capture_id];
+        if style>0 {
+          if prev_stop!=first || prev_style!=style {
+            if count==32768 { return count; }
+            count=count+1;
+          }
+          prev_stop=cursor;
+          prev_style=style;
+          if cursor-first>=8 {
+            let packed_style=u64(style)*72340172838076673u;
+            while cursor-first>=8 {
+              store64(rf,first,packed_style);
+              first=first+8;
+            }
+          }
+          while first<cursor {
+            rf[first]=style;
+            first=first+1;
+          }
+        }
+      }
+    }
+    return count;
+  }

@@ -1,0 +1,19 @@
+law valid(n,e,o,a,b,m) =
+  (main(n,e,o,a,b,m) >= 0) ==
+    (0 <= e <= n && 0 <= o <= n && 0 <= a < b <= n && 0 <= m <= 2)
+
+law exterior(n,e,o,a,b,m)
+  req 0 <= e <= n && 0 <= o <= n && 0 <= a < b <= n && 0 <= m <= 2 && (e <= a || e >= b) =
+  main(n,e,o,a,b,m) == e
+
+law snapped(n,e,o,a,b,m)
+  req 0 <= a < e < b <= n && 0 <= o <= n && 0 <= m <= 2 =
+  main(n,e,o,a,b,m) == a || main(n,e,o,a,b,m) == b
+
+law expand(n,e,o,a,b,m)
+  req 0 <= a < e < b <= n && 0 <= o <= n && 0 <= m <= 2 && e != o =
+  main(n,e,o,a,b,m) == if e < o { a } else { b }
+
+law caret(n,e,a,b) req 0 <= a < e < b <= n =
+  main(n,e,e,a,b,1) == a && main(n,e,e,a,b,2) == b &&
+  main(n,e,e,a,b,0) == if e-a < b-e { a } else { b }

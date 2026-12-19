@@ -1,0 +1,16 @@
+law threshold(n) = main(2,n,0) == int(n>=33)
+
+law intersection(top,bottom,v) = {
+  let before = main(0,bottom,v);
+  let inside = main(1,top,v);
+  if v<1 || v>2147483647 { before==0 && inside==0 }
+  else {
+    let lo = 0-v-v;
+    let hi = v+v+v;
+    before==int(bottom<=lo) && inside==int(top<hi) &&
+    (top>=bottom || before<=inside)
+  }
+}
+
+law ordered(edge,a,b,v) =
+  edge<0 || edge>1 || a>b || main(edge,b,v)<=main(edge,a,v)

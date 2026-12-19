@@ -1,0 +1,19 @@
+  # Return the offset of the next row, skipping the delimiter after the head.
+  proc md_row_range(p,head,stop) {
+    let e = md_eol(p, stop);
+    var n = md_split(p, e);
+    while n < md_columns {
+      md_cell_start[n] = e;
+      md_cell_stop[n] = e;
+      n = n + 1;
+    }
+    if p == head { return md_table_body; }
+    return md_after_line(e, stop);
+  }
+
+  proc md_row(p) { return md_row_range(p,md_start,md_stop); }
+
+  proc md_align(k) {
+    if md_alignment[k] < 0 { return 0; }
+    return md_alignment[k];
+  }

@@ -1,0 +1,4 @@
+law valid(mode,n) = (main(mode,n)>0) == (0<=mode<=2 && n>=0)
+law empty(mode,n) = main(mode,n)<0 || ((main(mode,n)==1) == (n==0 || mode==2))
+law glyph(mode,n) = (main(mode,n)==3) == (mode==0 && n>0)
+law alt(mode,n) = (main(mode,n)==2) == (mode==1 && n>0)

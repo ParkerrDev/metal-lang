@@ -1,8 +1,8 @@
 # Native byte decoders
 
-A Linux task can read a directory record, decode one entropy stream, execute a Zstandard sequence block or update an XXH64 checksum without a foreign library. See [lgrep](../../utilities/lgrep.kn) for frame handling. These operations work on x86-64 and AArch64. The WebAssembly target rejects them with E09.
+A Linux task can read a directory record, decode one entropy stream, execute a Zstandard sequence block update an XXH64 checksum or compress one BLAKE3 block without a foreign library. See [lgrep](../../utilities/lgrep.kn) for frame handling. These operations work on x86-64 and AArch64. The WebAssembly target rejects them with E09.
 
-The next three operations decode compressed data. All arguments naming storage must be byte buffers. The compiler checks permissions and rejects any use of the same allocation for a mutable argument and another argument, including through reborrows. Two read-only inputs may share storage. The runtime uses declared capacities independently of any sizes supplied by the caller.
+The decoder and hash operations use checked byte buffers. All arguments naming storage must be byte buffers. The compiler checks permissions and rejects any use of the same allocation for a mutable argument and another argument, including through reborrows. Two read-only inputs may share storage. The runtime uses declared capacities independently of any sizes supplied by the caller.
 
 The return value is 0 for success or 1 for invalid arguments or an invalid stream. Test the result before consuming output. An error can leave part of the destination or scratch data written. The operations validate memory accesses and stream consumption. The caller supplies the meaning of the tables, checks frame headers and verifies the optional checksum.
 
@@ -71,6 +71,30 @@ WebAssembly uses the same four-table recurrence as AArch64. The [linker](../../s
 Update four XXH64 accumulators in the first 32 bytes of the mutable state. The input slice must fit and its length must be a multiple of 32. For each stripe, independent lanes read little-endian 64-bit words. Each lane adds the word times 14029467366897019727, rotates left by 31 and multiplies by 11400714785074694791. Arithmetic wraps modulo 2^64. The caller initializes the accumulators and handles the final incomplete stripe and digest. The [XXH64 specification](https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md) defines those steps.
 
 Run `make -j1 task-test grep-test` for [direct operation checks](../../tests/codec_ops.py) and end-to-end decoding. [Proof coverage](../../proofs/Search.md#zstandard) describes the checked arithmetic and remaining assumptions.
+
+## b3compress(state, input, start, n)
+
+Compress a single BLAKE3 block and return 0. The input slice starts
+at byte `start` and contains 0 through 64 bytes. Only that slice is
+read. Missing bytes in the last block are treated as zero. The state
+must have at least 44 bytes and a different allocation from the input.
+
+| Byte offset | Little-endian field | On success |
+| --- | --- | --- |
+| 0 | Eight 32-bit chaining words | Replaced with the first eight compression output words |
+| 32 | 64-bit counter | Preserved |
+| 40 | 32-bit flags | Preserved |
+
+A short state, invalid slice or oversized block returns 1 and leaves
+the entire state untouched. This operation uses the supplied length
+as the block length. The caller sets the initial words, chooses flags
+and counters and combines chunks into a tree. No digest encoding or
+extended output is implicit.
+
+The x86-64 implementation uses SSE2 lanes and the AArch64 implementation
+uses NEON table lookups. The [scalar test](../../tests/codec_ops.py)
+computes the message permutation separately each round and checks
+all 65 lengths, offsets, extra state bytes and rejected ranges.
 
 ## dirrecord(packet, position, limit)
 

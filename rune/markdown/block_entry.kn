@@ -1,0 +1,10 @@
+  # A mounted block keeps its clock across text edits. Lists and quotes
+  # introduce a fresh child group when replacing a different block.
+  # 0 absent, 1 ordinary item, 2 task, 3 text, 4 list, 5 quote.
+  # Zero is settled. Positive ages include a one microsecond sentinel.
+  proc md_block_entry(kind_,children_,prior_,age_) {
+    if prior_>0 && (kind_==3 || kind_==prior_) { return age_; }
+    # A single row owns its timer so later siblings enter independently.
+    if kind_==4 && children_<=1 { return 0; }
+    return 1;
+  }

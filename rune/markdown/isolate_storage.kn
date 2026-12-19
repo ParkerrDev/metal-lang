@@ -1,0 +1,5 @@
+  # At most one pair of three-byte marks per input byte.
+  buf md_marked[7340032];
+  buf md_positions[4194308];
+  var md_mark_start;
+  var md_mark_end;

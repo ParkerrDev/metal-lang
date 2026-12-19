@@ -1,0 +1,22 @@
+# One step of selected_with_pills. Walk ordered label byte ranges in the
+# original selection. Query field 0 before resolving the replacement.
+# Only 1 requests a callback. A reply of -1 keeps the label, 0 removes it.
+# Fields 1 and 2 give the next source cursor and total bytes written.
+# After the last label append text[cursor..limit] unless secure is set.
+fn clip_pill(secure,cursor,limit,start,stop,reply,written,field) =
+  if 0 <= secure <= 1 && 0 <= cursor <= limit && 0 <= start < stop &&
+     reply >= -1 && written >= 0 && 0 <= field <= 2 {
+    if secure == 1 { 0 } else {
+      if start < cursor || stop > limit {
+        if field == 0 { 0 } else { if field == 1 { cursor } else { written } }
+      } else {
+        if field == 0 { 1 } else {
+          let gap = start - cursor;
+          let width = if reply == -1 { stop - start } else { reply };
+          if written <= 9223372036854775807 - gap - width {
+            if field == 1 { stop } else { written + gap + width }
+          } else { -2 }
+        }
+      }
+    }
+  } else { -2 }

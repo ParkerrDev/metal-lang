@@ -1,0 +1,24 @@
+  # At most 640 padded rows, with sixteen sample lines per row.
+  words sf_head[10240];
+  words sf_next[262145];
+  words sf_dir[262145];
+  words sf_x:f32[262145];
+  words sf_row:f32[640];
+  var sf_total;
+  var sf_steps;
+  var sf_stride;
+  var sf_left:f32;
+  var sf_right:f32;
+  var sf_top:f32;
+  var sf_bottom:f32;
+  var sf_scale:f32;
+  var sf_dx:f32;
+  var sf_dy:f32;
+  # Color icons use the four-sample grid of Rune's color backend.
+  var sf_color_grid;
+  words sf_cp:f32[8];
+  words sf_piece[8];
+  words sf_pos[2];
+  words sf_diff[2];
+  words sf_second[2];
+  words sf_third[2];

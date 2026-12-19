@@ -1,0 +1,207 @@
+  # Opaque little-endian BGRA target. Source RGB is straight unless marked
+  # premultiplied. All clips are half-open device pixel intervals.
+  proc px_mix(x_,y_,rgb_,alpha_,premul_) {
+    if alpha_==0 { return 0; }
+    let at_=(y_*px_width+x_)*4;
+    if alpha_==255 { store32(px_data,at_,4278190080+rgb_); return 0; }
+    if premul_==0 {
+      # Separate color channels by sixteen bits so weighted sums cannot carry.
+      # The rounded divide by 255 uses the high byte twice.
+      let old_=load32(px_data,at_);
+      let a_=bit(rgb_,16711935)+bit(rgb_,65280)*16777216;
+      let b_=bit(old_,16711935)+bit(old_,65280)*16777216;
+      let total_=a_*alpha_+b_*(255-alpha_)+549764202624;
+      let color_=bit((total_+bit(total_/256,1095233372415))/256,1095233372415);
+      store32(px_data,at_,4278190080+bit(color_,16711935)+bit(color_/16777216,65280));
+      return 0;
+    }
+    var factor_=alpha_;
+    if premul_==1 { factor_=255; }
+    let inv_=255-alpha_;
+    var v_=rgb_;
+    var i_=0;
+    while i_<3 {
+      let c_=(v_%256*factor_+px_data[at_+i_]*inv_+127)/255;
+      px_data[at_+i_]=lesser(c_,255);
+      v_=v_/256;
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc px_push(x_,y_,w_,h_) {
+    let at_=px_depth;
+    if at_+8>len(px_clip) { fail("pixel clip stack full"); }
+    px_clip[at_+4]=greater(x_,px_clip[at_]);
+    px_clip[at_+5]=greater(y_,px_clip[at_+1]);
+    px_clip[at_+6]=lesser(x_+w_,px_clip[at_+2]);
+    px_clip[at_+7]=lesser(y_+h_,px_clip[at_+3]);
+    px_depth=at_+4;
+    return 0;
+  }
+
+  proc px_pop() {
+    if px_depth<4 { fail("unbalanced pixel clip"); }
+    px_depth=px_depth-4;
+    return 0;
+  }
+
+  proc px_clear(rgb_) {
+    px_depth=0;
+    px_clip[0]=0; px_clip[1]=0;
+    px_clip[2]=px_width; px_clip[3]=px_height;
+    store32(px_data,0,4278190080+rgb_);
+    let end_=4*px_width*px_height;
+    var used_=4;
+    while used_<end_ {
+      let n_=lesser(used_,end_-used_);
+      copybytes(px_data,used_,px_data,0,n_);
+      used_=used_+n_;
+    }
+    return 0;
+  }
+
+  # Device coordinates use 1/256 pixel units. Interior spans are copied
+  # in blocks. Only the perimeter needs subpixel coverage tests.
+
+  # Count the four sample centers 32, 96, 160 and 224 below an edge.
+  proc px_samples(edge_) {
+    if edge_<=32 { return 0; }
+    if edge_>224 { return 4; }
+    return (edge_+31)/64;
+  }
+
+  proc px_strip(offset_,extent_,stroke_) {
+    let outer_=px_samples(extent_-offset_)-px_samples(0-offset_);
+    if stroke_==0 || extent_<=2*stroke_ { return outer_*4; }
+    let inner_=px_samples(extent_-offset_-stroke_)-px_samples(stroke_-offset_);
+    return (outer_-inner_)*4;
+  }
+
+  # The outer and inner rounded rectangles share the same corner centers
+  # whenever the radius exceeds the stroke. Values outside a half-open
+  # interval cannot contribute even when the radius is zero.
+  proc px_delta(v_,size_,radius_) {
+    if v_<0 || v_>=size_ { return radius_*radius_+1; }
+    if v_<radius_ { let d_=radius_-v_; return d_*d_; }
+    if v_>size_-radius_ { let e_=v_-size_+radius_; return e_*e_; }
+    return 0;
+  }
+
+  proc px_four(a_,b_,c_,d_,limit_) {
+    var n_=0;
+    if a_<=limit_ { n_=n_+1; }
+    if b_<=limit_ { n_=n_+1; }
+    if c_<=limit_ { n_=n_+1; }
+    if d_<=limit_ { n_=n_+1; }
+    return n_;
+  }
+
+  proc px_grid(x_,y_,w_,h_,r_) {
+    if r_==0 { return (px_samples(w_-x_)-px_samples(0-x_))*(px_samples(h_-y_)-px_samples(0-y_)); }
+    let a_=px_delta(x_+32,w_,r_);
+    let b_=px_delta(x_+96,w_,r_);
+    let c_=px_delta(x_+160,w_,r_);
+    let d_=px_delta(x_+224,w_,r_);
+    let rr_=r_*r_;
+    return px_four(a_,b_,c_,d_,rr_-px_delta(y_+32,h_,r_))+
+           px_four(a_,b_,c_,d_,rr_-px_delta(y_+96,h_,r_))+
+           px_four(a_,b_,c_,d_,rr_-px_delta(y_+160,h_,r_))+
+           px_four(a_,b_,c_,d_,rr_-px_delta(y_+224,h_,r_));
+  }
+
+  proc px_coverage(x_,y_,w_,h_,r_,line_) {
+    let padding_=greater(r_,line_);
+    if x_>=padding_ && x_+256<=w_-padding_ { return px_strip(y_,h_,line_); }
+    if y_>=padding_ && y_+256<=h_-padding_ { return px_strip(x_,w_,line_); }
+    if x_+224<0 || y_+224<0 || x_+32>=w_ || y_+32>=h_ { return 0; }
+    # The distance from the entire sample span to the straight portion
+    # is a lower bound for each center. Reject pixels beyond the corner.
+    var dx_=r_-x_-224;
+    if x_+32>w_-r_ { dx_=x_+32-w_+r_; }
+    if dx_<0 { dx_=0; }
+    var dy_=r_-y_-224;
+    if y_+32>h_-r_ { dy_=y_+32-h_+r_; }
+    if dy_<0 { dy_=0; }
+    if dx_*dx_+dy_*dy_>r_*r_ { return 0; }
+    # The farthest center in each dimension gives a matching upper
+    # bound. If the full grid fits the inner shape, a stroke adds no ink.
+    if x_+32>=line_ && y_+32>=line_ && x_+224<w_-line_ && y_+224<h_-line_ {
+      dx_=greater(r_-x_-32,x_+224-w_+r_);
+      dy_=greater(r_-y_-32,y_+224-h_+r_);
+      if dx_<0 { dx_=0; }
+      if dy_<0 { dy_=0; }
+      let inner_=greater(0,r_-line_);
+      if dx_*dx_+dy_*dy_<=inner_*inner_ {
+        if line_==0 { return 16; }
+        return 0;
+      }
+    }
+    let outer_=px_grid(x_,y_,w_,h_,r_);
+    if outer_==0 || line_==0 || w_<=2*line_ || h_<=2*line_ { return outer_; }
+    return outer_-px_grid(x_-line_,y_-line_,w_-2*line_,h_-2*line_,greater(0,r_-line_));
+  }
+
+  proc px_span(x_,y_,stop_,rgb_) {
+    let at_=(y_*px_width+x_)*4;
+    store32(px_data,at_,4278190080+rgb_);
+    let total_=(stop_-x_)*4;
+    var n_=4;
+    while n_<total_ {
+      let more_=lesser(n_,total_-n_);
+      copybytes(px_data,at_+n_,px_data,at_,more_);
+      n_=n_+more_;
+    }
+    return 0;
+  }
+
+  proc px_box(left_,top_,width_,height_,radius_,line_,rgba_) {
+    if rgba_%256==0 { return 0; }
+    let x0_=left_-line_/2;
+    let y0_=top_-line_/2;
+    let w_=width_+line_;
+    let h_=height_+line_;
+    let r_=lesser(radius_+line_/2,lesser(w_,h_)/2);
+    let pad_=greater(r_,line_);
+    let first_=greater(px_clip[px_depth],x0_/256);
+    let last_=lesser(px_clip[px_depth+2],(x0_+w_+255)/256);
+    let middle_=lesser(last_,(x0_+w_-line_)/256);
+    let narrow_=lesser(last_,(x0_+w_-pad_)/256);
+    let bottom_=lesser(px_clip[px_depth+3],(y0_+h_+255)/256);
+    var y_=greater(px_clip[px_depth+1],y0_/256);
+    while y_<bottom_ {
+      var x_=first_;
+      let b_=y_*256-y0_;
+      var left_edge_=pad_;
+      var right_=narrow_;
+      if b_>=pad_ && b_+256<=h_-pad_ {
+        left_edge_=line_;
+        right_=middle_;
+      }
+      while x_<last_ {
+        let a_=x_*256-x0_;
+        if a_>=left_edge_ && x_<right_ {
+          var opacity_=rgba_%256;
+          if b_>=line_ && b_+256<=h_-line_ {
+            if line_!=0 { opacity_=0; }
+          } else { opacity_=(px_strip(b_,h_,line_)*opacity_+8)/16; }
+          if opacity_==255 { px_span(x_,y_,right_,rgba_/256); }
+          else {
+            if opacity_>0 {
+              while x_<right_ {
+                px_mix(x_,y_,rgba_/256,opacity_,0);
+                x_=x_+1;
+              }
+            }
+          }
+          x_=right_;
+        } else {
+          let count_=px_coverage(a_,b_,w_,h_,r_,line_);
+          px_mix(x_,y_,rgba_/256,(count_*(rgba_%256)+8)/16,0);
+          x_=x_+1;
+        }
+      }
+      y_=y_+1;
+    }
+    return 0;
+  }

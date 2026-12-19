@@ -1,0 +1,29 @@
+# Coordinates are 64ths of a point. Store distance from logical start,
+# so an untouched RTL table stays at its right edge after resizing.
+fn md_wide_bound(v_) = min(2147483647,max(0,v_))
+fn md_wide_left(limit_,distance_,rtl_) = {
+  let end_ = md_wide_bound(limit_);
+  let pos_ = min(end_,md_wide_bound(distance_));
+  if rtl_==1 { end_-pos_ } else { pos_ }
+}
+
+# A positive wheel delta moves content to the right.
+fn md_wide_move(limit_,distance_,rtl_,dx_) = {
+  let left_ = md_wide_left(limit_,distance_,rtl_);
+  let shift_ = min(2147483647,max(-2147483647,dx_));
+  md_wide_left(limit_,left_-shift_,rtl_)
+}
+
+# Invert smoothstep at an edge with less than 15 points obscured.
+# Integer bisection keeps the offset in 16.16 units.
+fn md_ramp_mid(lo_,hi_,hidden_) = {
+  let mid_ = (min(65536,max(0,lo_))+min(65536,max(0,hi_)))/2;
+  let strength_ = min(960,max(0,hidden_));
+  if mid_*mid_*(196608-2*mid_)*960 < (960-strength_)*281474976710656 {
+    mid_+1
+  } else { 0 }
+}
+
+# Rune stores the origin relative to the clip in seven bits per edge.
+fn md_edge_origin(ramp_) =
+  if ramp_<=0 { 0 } else { ((65536-min(65536,ramp_))*127+32768)/65536 }

@@ -1,0 +1,124 @@
+  proc au_number(i) {
+    var p=i;
+    var radix=10;
+    if ar[i]==48 {
+      let b=au_byte(i+1);
+      if b==88 || b==120 { radix=16; }
+      if b==66 || b==98 { radix=2; }
+      if b==79 || b==111 { radix=8; }
+      if radix!=10 { p=p+2; }
+    }
+    while p<au_stop && (ar[p]==95 || ar[p]>=48 && ar[p]<48+radix && ar[p]<=57 ||
+                         radix==16 && au_hex(ar[p])==1) { p=p+1; }
+    if radix>=10 {
+      let next_=au_byte(p+1);
+      if au_byte(p)==46 && (au_digit(next_)==1 || radix==16 && au_hex(next_)==1) {
+        p=p+1;
+        while p<au_stop && (ar[p]==95 || au_digit(ar[p])==1 ||
+                             radix==16 && au_hex(ar[p])==1) { p=p+1; }
+      }
+      let exp_=au_byte(p);
+      if radix==10 && (exp_==101 || exp_==69) || radix==16 && (exp_==112 || exp_==80) {
+        var k=p+1;
+        if au_byte(k)==43 || au_byte(k)==45 { k=k+1; }
+        if au_digit(au_byte(k))==1 {
+          p=k+1;
+          while p<au_stop && (au_digit(ar[p])==1 || ar[p]==95) { p=p+1; }
+        }
+      }
+    }
+    if au_letter(au_byte(p))==1 {
+      while p<au_stop && au_ascii(ar[p])==1 { p=p+1; }
+    }
+    return au_emit(i,p,24);
+  }
+
+  proc au_attribute(i,bracket_) {
+    var limit=i+512;
+    if limit>au_stop { limit=au_stop; }
+    var p=bracket_+1;
+    if au_bracket<p { au_bracket=p; }
+    if au_bracket<limit { au_bracket=findbyte(ar,au_bracket,limit-au_bracket,93); }
+    if au_bracket<limit {
+      var depth=1;
+      var quoted=0;
+      while p<limit && depth<=8 {
+        let b=ar[p];
+        if quoted==1 {
+          if b==92 { p=p+1; }
+          if b==34 { quoted=0; }
+        } else {
+          if b==34 { quoted=1; }
+          if b==35 && au_byte(p+1)==91 { p=limit; }
+          if b==91 { depth=depth+1; }
+          if b==93 {
+            depth=depth-1;
+            if depth==0 { return au_emit(i,p+1,1); }
+          }
+        }
+        p=p+1;
+      }
+    }
+    p=bracket_+1;
+    while p<au_stop && p<bracket_+513 && (au_ascii(ar[p])==1 || ar[p]==58) { p=p+1; }
+    return au_emit(i,p,1);
+  }
+
+  proc au_hash(i) {
+    let c=au_byte(i+1);
+    if c==91 { return au_attribute(i,i+1); }
+    if c==33 && au_byte(i+2)==91 { return au_attribute(i,i+2); }
+    if i==au_line && c==33 { return au_mark(i,au_stop,4); }
+    var p=i+1;
+    while p<au_stop && au_hex(ar[p])==1 { p=p+1; }
+    let n=p-i-1;
+    if (n==3 || n==4 || n==6 || n==8) && au_ascii(au_byte(p))==0 {
+      return au_emit(i,p,24);
+    }
+    if i!=au_line && au_space(ar[i-1])==0 { return au_emit(i,i+1,25); }
+    p=i+1;
+    while p<au_stop && au_ascii(ar[p])==1 { p=p+1; }
+    let directive=bit(shr(au_word(i+1,p-i-1,0),8),31);
+    if directive>0 { return au_emit(i,p,directive); }
+    return au_mark(i,au_stop,4);
+  }
+
+  proc au_block_comment(i) {
+    var p=i;
+    while p<au_stop && au_depth>0 {
+      if ar[p]==47 && au_byte(p+1)==42 {
+        if au_depth<255 { au_depth=au_depth+1; }
+        p=p+2;
+      } else {
+        if ar[p]==42 && au_byte(p+1)==47 {
+          au_depth=au_depth-1;
+          p=p+2;
+        } else { p=p+1; }
+      }
+    }
+    if au_depth==0 { au_after_fn=0; au_after_dot=0; }
+    return au_mark(i,p,4+au_doc);
+  }
+
+  proc au_slash(i,c) {
+    let third=au_byte(i+2);
+    let fourth=au_byte(i+3);
+    if c==47 {
+      if third==33 || third==47 && fourth!=47 { return au_mark(i,au_stop,5); }
+      return au_mark(i,au_stop,4);
+    }
+    au_depth=1;
+    au_doc=0;
+    if third==33 || third==42 && fourth!=42 && fourth!=47 { au_doc=1; }
+    return au_mark(i,i+2,4+au_doc);
+  }
+
+  proc au_dash(i) {
+    let before=au_byte(i-1);
+    let third=au_byte(i+2);
+    if au_ascii(before)==0 && before!=41 && before!=93 {
+      if third==33 || third==124 { return au_mark(i,au_stop,5); }
+      if third<0 || third==32 || third==9 || third==45 { return au_mark(i,au_stop,4); }
+    }
+    return au_emit(i,i+1,25);
+  }

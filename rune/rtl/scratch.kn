@@ -11,6 +11,10 @@
   var font_face;
   var font_budget;
   var rt_profile;
+  # When enabled, consumers may supply positive 26.6 advances at UTF-8
+  # scalar starts. The caller must clear all other entries for this run.
+  var rt_external;
+  words rt_advance[4096];
   words rt_count[8];
   words rt_lookup[256];
   words rt_letter[4096];

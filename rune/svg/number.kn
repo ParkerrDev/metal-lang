@@ -1,0 +1,102 @@
+  proc sv_peek() {
+    if sv_pos == sv_end { return -1; }
+    return svg_data[sv_pos];
+  }
+
+  proc sv_ws() {
+    while sv_pos < sv_end {
+      let c = svg_data[sv_pos];
+      if c != 32 && c != 9 && c != 10 && c != 12 && c != 13 { return 0; }
+      sv_pos = sv_pos + 1;
+    }
+    return 0;
+  }
+
+  proc sv_sep() {
+    sv_ws();
+    if sv_peek() == 44 { sv_pos = sv_pos + 1; sv_ws(); }
+    return 0;
+  }
+
+  proc sv_digit() {
+    let c = sv_peek();
+    if c >= 48 && c <= 57 { return 1; }
+    return 0;
+  }
+
+  proc sv_sign() {
+    let c = sv_peek();
+    if c == 43 || c == 45 { sv_pos = sv_pos + 1; }
+    if c == 45 { return -1; }
+    return 1;
+  }
+
+  # Rune multiplies the already rounded binary32 mantissa by a binary32
+  # power of ten, computed in binary64 by squaring.
+  proc sv_exponent() {
+    let mark = sv_pos;
+    sv_pos = sv_pos + 1;
+    let sign_ = sv_sign();
+    if sv_digit() == 0 { sv_pos = mark; return 0; }
+    var exponent = 0;
+    while sv_digit() == 1 {
+      if exponent <= 2147483648 { exponent = exponent * 10 + sv_peek() - 48; }
+      sv_pos = sv_pos + 1;
+    }
+    if exponent > 2147483647 && sign_ > 0 { return -1; }
+    if exponent == 0 || sv_number == f32(0) { return 0; }
+    var factor = f64(1);
+    var power_ = f64(10);
+    while exponent > 0 {
+      if exponent % 2 == 1 { factor = factor * power_; }
+      exponent = exponent / 2;
+      power_ = power_ * power_;
+    }
+    if sign_ < 0 { factor = f64(1) / factor; }
+    sv_number = sv_number * f32(factor);
+    return 0;
+  }
+
+  # Blink accumulates integer digits from the right and fractional digits
+  # from the left. A conventional decimal conversion can shift an edge.
+  proc sv_read(flag_) {
+    if flag_ == 1 {
+      let c = sv_peek();
+      if c != 48 && c != 49 { return -1; }
+      sv_number = f32(c - 48);
+      sv_pos = sv_pos + 1;
+      return sv_sep();
+    }
+    let sign_ = sv_sign();
+    let start_ = sv_pos;
+    while sv_peek() == 48 { sv_pos = sv_pos + 1; }
+    let first_ = sv_pos;
+    while sv_digit() == 1 { sv_pos = sv_pos + 1; }
+    var digits_ = sv_pos - start_;
+    var i = sv_pos;
+    var whole = f32(0);
+    var mul_ = f32(1);
+    while i > first_ {
+      i = i - 1;
+      whole = whole + mul_ * f32(svg_data[i] - 48);
+      mul_ = mul_ * f32(10);
+    }
+    var frac_ = f32(0);
+    if sv_peek() == 46 {
+      sv_pos = sv_pos + 1;
+      mul_ = f32(1);
+      while sv_digit() == 1 {
+        mul_ = mul_ * (f32(1) / f32(10));
+        frac_ = frac_ + f32(sv_peek() - 48) * mul_;
+        sv_pos = sv_pos + 1;
+        digits_ = digits_ + 1;
+      }
+    }
+    if digits_ == 0 { return -1; }
+    sv_number = (whole + frac_) * f32(sign_);
+    if sv_peek() == 69 || sv_peek() == 101 {
+      if sv_exponent() < 0 { return -1; }
+    }
+    if !isfinite(sv_number) { return -1; }
+    return sv_sep();
+  }

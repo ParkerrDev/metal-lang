@@ -1,0 +1,29 @@
+  proc wl_clip_begin() {
+    wl_clip_clear();
+    if wl_selection==0 || wl_selection_type==0 || kb_focus==0 { return 0; }
+    try let now=monotonic() else { return 0; }
+    try let created=pipefds(wl_pipe) else { return 0; }
+    if created!=0 { return 0; }
+    wl_clip_due=now+2000000000;
+    let end=wl_string(8,wl_mime(wl_selection_type));
+    store32(wl_out,0,wl_selection); store32(wl_out,4,end*65536+1);
+    try let sent=sendfd(wl_socket[0],wl_pipe[1],wl_out,end) else {
+      try close(wl_pipe[1]) else { return 0; }
+      wl_clip_clear(); return 0;
+    }
+    try close(wl_pipe[1]) else { wl_clip_clear(); return 0; }
+    if sent!=end { wl_clip_clear(); return 0; }
+    return 0;
+  }
+
+  # Call once per readable notification. Deliver only after EOF.
+  proc wl_clip_read() {
+    if wl_clip_due==0 { return 0; }
+    try let got=read(wl_pipe[0],wl_clip_data,wl_clip_size,len(wl_clip_data)-wl_clip_size) else {
+      wl_clip_clear(); return 0;
+    }
+    wl_clip_size=wl_clip_size+got;
+    if wl_clip_size==len(wl_clip_data) { wl_clip_clear(); return 0; }
+    if got!=0 { return 0; }
+    return 1;
+  }

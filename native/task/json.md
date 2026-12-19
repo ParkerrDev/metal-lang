@@ -2,12 +2,12 @@
 
 `json`, `jsonmap` and `jsonwrite` move JSON text in and out of record
 buffers. The routines are written in freestanding C in [json.c](json.c) and
-compiled by [json.py](json.py) into [json-x86_64.s](json-x86_64.s), which is
-what the compiler build uses. Building Metal needs no C compiler. The record
-forms require x86-64. AArch64 rejects them with E09. See also the
+compiled by [json.py](json.py) into [x86-64](json-x86_64.s) and
+[AArch64](json-aarch64.s) assembly. The compiler build uses the committed
+assembly. See also the
 [span forms](#span-forms) available on both targets.
 
-Copy the half-open text range `[json_code_begin, json_code_end)` as a unit.
+On x86-64, copy the half-open text range `[json_code_begin, json_code_end)` as a unit.
 It starts with three little-endian signed 32-bit offsets relative to
 `json_code_begin`. The code has no relocations and refers to nothing
 outside the range.
@@ -18,12 +18,20 @@ outside the range.
 | 1 | `jsonmap` | the same ten | Members decoded |
 | 2 | `jsonwrite` | output base, output bytes, offset, rows base, rows bytes, row, text base, text bytes | End offset in the output |
 
-The caller pushes the operands as 64-bit words, then runs
+On x86-64 the caller pushes the operands as 64-bit words, then runs
 `mov rdi,rsp`, `lea rsi,[rip+schema]`, `call entry` and
 `add rsp,8*count`. Each entry aligns the stack to 16 bytes and calls the C
 routine, which keeps rbx, rbp and r12 through r15. A negative result is an
 errno with its sign reversed. Allow 48 KiB of stack: the deepest decode uses
-about 18 KiB.
+about 18 KiB on x86-64.
+
+The AArch64 table starts at `op_TJSON_RECORD` and ends at the following
+template. Its three offsets use the same order. Each call skips the schema
+and up to three padding bytes with a branch. An ADR instruction puts the
+schema address in x1. The entry uses x28 as the operand pointer in x0,
+pops 80 bytes for either decoder or 64 for the encoder, and tail-calls
+the matching routine. The codec uses the native stack. The same 48 KiB
+allowance applies. Both targets return a signed result.
 
 ## Schema
 
@@ -184,8 +192,9 @@ version. Other versions run the functional tests on the committed code.
 `python3 native/task/json.py` regenerates the assembly with clang and
 fails if the result refers to anything it does not define, keeps data
 outside the text section or needs a relocation. `--check` compares the
-committed file with a fresh build when the clang version matches.
-`make json-test` runs [tests/task_json.py](../../tests/task_json.py), which
+committed files with a fresh build when the clang version matches.
+`make json-test` runs [tests/task_json.py](../../tests/task_json.py) on
+x86-64 and under `qemu-aarch64-static` for AArch64. The suite
 compares every record byte, arena byte, cursor, row count, output and error
 number with a model of these rules and checks the model against Python's
 `json` module.

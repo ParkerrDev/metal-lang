@@ -1,0 +1,27 @@
+task {
+  buf data[32];
+  words fds[10];
+  proc packet() {
+    try let n=recvfds(0,data,1,fds) else { return errno(); }
+    if n!=1 || data[0]!=fds[0] { return 71; }
+    var i=1;
+    while i<=fds[0] {
+      try let m=read(fds[i],data,0,1) else { return 72; }
+      if m!=1 || data[0]!=i { return 73; }
+      try close(fds[i]) else { return 74; }
+      i=i+1;
+    }
+    return 0;
+  }
+  proc main() {
+    var i=0;
+    while i<32 {
+      if packet()!=90 || fds[0]!=0 { return 75; }
+      i=i+1;
+    }
+    if packet()!=0 || packet()!=0 || packet()!=0 { return 76; }
+    try let end=recvfds(0,data,1,fds) else { return 77; }
+    if end!=0 || fds[0]!=0 { return 78; }
+    return 0;
+  }
+}

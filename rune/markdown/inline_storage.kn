@@ -1,0 +1,2 @@
+  buf md_tick_next: MarkdownOffset[65536];
+  buf md_tick_last: MarkdownOffset[65536];

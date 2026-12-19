@@ -1,0 +1,142 @@
+  proc md_color_byte(v_:f32) {
+    var lo_=0;
+    var hi_=255;
+    while lo_<hi_ {
+      let mid_=(lo_+hi_)/2;
+      if v_*f32(1000000000)<f32(md_srgb_mid[mid_]) { hi_=mid_; }
+      else { lo_=mid_+1; }
+    }
+    return lo_;
+  }
+
+  # The smallest nonzero LMS component from 8-bit input exceeds 1e-5.
+  proc md_color_root(v_:f32):f32 {
+    if v_<=f32(0) { return f32(0); }
+    var x_=f64(1);
+    var i_=0;
+    while i_<16 {
+      x_=(x_+x_+f64(v_)/(x_*x_))/f64(3);
+      i_=i_+1;
+    }
+    return f32(x_);
+  }
+
+  proc md_color_cube(x_:f32):f32 { return x_*x_*x_; }
+
+  # Scratch lanes 0..3 hold the starting color, 4..7 its velocity,
+  # 8..11 the target and 12..19 the sampled position and velocity.
+  proc md_color_load(start_,at_) {
+    let alpha0=f32(start_%256)/f32(255);
+    let r0=from_bits32(u64(md_srgb_bits[start_/16777216%256]));
+    let g0=from_bits32(u64(md_srgb_bits[start_/65536%256]));
+    let b0=from_bits32(u64(md_srgb_bits[start_/256%256]));
+    let l0=md_color_root(f32(f64(41222147)/f64(100000000))*r0+f32(f64(53633255)/f64(100000000))*g0+f32(f64(51445995)/f64(1000000000))*b0);
+    let m0=md_color_root(f32(f64(2119035)/f64(10000000))*r0+f32(f64(6806995)/f64(10000000))*g0+f32(f64(10739696)/f64(100000000))*b0);
+    let s0=md_color_root(f32(f64(8830246)/f64(100000000))*r0+f32(f64(28171885)/f64(100000000))*g0+f32(f64(6299787)/f64(10000000))*b0);
+    let labL0=alpha0*(f32(f64(21045426)/f64(100000000))*l0+f32(f64(7936178)/f64(10000000))*m0-f32(f64(4072047)/f64(1000000000))*s0);
+    let labA0=alpha0*(f32(f64(19779985)/f64(10000000))*l0-f32(f64(24285922)/f64(10000000))*m0+f32(f64(4505937)/f64(10000000))*s0);
+    let labB0=alpha0*(f32(f64(25904037)/f64(1000000000))*l0+f32(f64(78277177)/f64(100000000))*m0-f32(f64(80867577)/f64(100000000))*s0);
+    md_lanes[at_]=labL0;
+    md_lanes[at_+1]=labA0;
+    md_lanes[at_+2]=labB0;
+    md_lanes[at_+3]=alpha0;
+    return 0;
+  }
+
+  # A reversal can cross zero before the last extremum. Check the
+  # remaining peak of (a + b*t)*exp(-w*t) as well as the current value.
+  proc md_color_tail(a_:f32,b_:f32,w_:f32,t_:f32,eps_:f32) {
+    if b_==f32(0) { return 1; }
+    let peak_=f32(1)/w_-a_/b_;
+    if peak_<=t_ || peak_>=f32(1) { return 1; }
+    let v_=(a_+b_*peak_)*md_enter_exp(w_*peak_);
+    if v_>eps_ || v_<-eps_ { return 0; }
+    return 1;
+  }
+
+  # Critical control spring. Keep the derivatives for interrupted edits.
+  proc md_color_sample(us_) {
+    let t_=f32(f64(us_)/f64(1000000));
+    let w_=from_bits32(u64(1086918619))*f32(4);
+    let e_=md_enter_exp(w_*t_);
+    let eps_=f32(1)/f32(1024);
+    var i_=0;
+    while i_<4 {
+      let target_=md_lanes[8+i_];
+      let d_=md_lanes[i_]-target_;
+      let v_=md_lanes[4+i_]+w_*d_;
+      let p_=(d_+v_*t_)*e_;
+      let speed_=(v_-w_*d_-w_*v_*t_)*e_;
+      if p_<=eps_ && p_>=-eps_ && speed_<=eps_*f32(10) && speed_>=-eps_*f32(10) &&
+         md_color_tail(d_,v_,w_,t_,eps_)==1 &&
+         md_color_tail(v_-w_*d_,-w_*v_,w_,t_,eps_*f32(10))==1 {
+        md_lanes[12+i_]=target_;
+        md_lanes[16+i_]=f32(0);
+      } else {
+        md_lanes[12+i_]=target_+p_;
+        md_lanes[16+i_]=speed_;
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # A settled track uses the original sRGB bytes. Converting a
+  # saturated target through OKLab again can change a hover byte.
+  proc md_color_rest() {
+    var i_=0;
+    while i_<4 {
+      if md_lanes[12+i_]!=md_lanes[8+i_] || md_lanes[16+i_]!=f32(0) { return 0; }
+      i_=i_+1;
+    }
+    return 1;
+  }
+
+  # Compute the sRGB transfer before compositing the hover surface.
+  # For the nonlinear branch, y = x^(1/2.4) solves y^12 = x^5.
+  proc md_color_encoded(channel_:f32):f64 {
+    if channel_<=f32(0) { return f64(0); }
+    if channel_>=f32(1) { return f64(255); }
+    let x_=f64(channel_);
+    if x_<=f64(31308)/f64(10000000) { return x_*f64(1292)*f64(255)/f64(100); }
+    let x5_=x_*x_*x_*x_*x_;
+    var lo_=f64(0);
+    var hi_=f64(1);
+    var i_=0;
+    while i_<28 {
+      let mid_=(lo_+hi_)/f64(2);
+      let cube_=mid_*mid_*mid_;
+      let sixth_=cube_*cube_;
+      if sixth_*sixth_<x5_ { lo_=mid_; } else { hi_=mid_; }
+      i_=i_+1;
+    }
+    return (hi_*f64(1055)-f64(55))*f64(255)/f64(1000);
+  }
+
+  proc md_color_composite(remaining_,dark_) {
+    let alpha_=md_lanes[15];
+    if alpha_<=f32(1)/f32(1000000) { return md_task_hover(remaining_,dark_,0); }
+    if remaining_<=0 && alpha_<f32(1)/f32(510) { return 0; }
+    let ll_=md_lanes[12]/alpha_;
+    let a_=md_lanes[13]/alpha_;
+    let b_=md_lanes[14]/alpha_;
+    let l_=md_color_cube(ll_+f32(f64(39633778)/f64(100000000))*a_+f32(f64(21580376)/f64(100000000))*b_);
+    let m_=md_color_cube(ll_-f32(f64(105561346)/f64(1000000000))*a_-f32(f64(6385417)/f64(100000000))*b_);
+    let s_=md_color_cube(ll_-f32(f64(8948418)/f64(100000000))*a_-f32(f64(12914855)/f64(10000000))*b_);
+    let linear_red_=f32(f64(40767417)/f64(10000000))*l_-f32(f64(33077116)/f64(10000000))*m_+f32(f64(23096994)/f64(100000000))*s_;
+    let linear_green_=-f32(f64(1268438)/f64(1000000))*l_+f32(f64(26097574)/f64(10000000))*m_-f32(f64(34131938)/f64(100000000))*s_;
+    let linear_blue_=-f32(f64(41960863)/f64(10000000000))*l_-f32(f64(7034186)/f64(10000000))*m_+f32(f64(17076147)/f64(10000000))*s_;
+    if remaining_>0 {
+      var coverage_=f64(alpha_)*f64(255);
+      if coverage_>f64(255) { coverage_=f64(255); }
+      return md_task_overlay(remaining_,dark_,md_color_encoded(linear_red_),
+                             md_color_encoded(linear_green_),md_color_encoded(linear_blue_),coverage_);
+    }
+    let red_=md_color_byte(linear_red_);
+    let green_=md_color_byte(linear_green_);
+    let blue_=md_color_byte(linear_blue_);
+    if alpha_>=f32(1) { return red_*16777216+green_*65536+blue_*256+255; }
+    return red_*16777216+green_*65536+blue_*256+i64(floor64(f64(alpha_)*f64(255)+f64(1)/f64(2)));
+  }
+
+  proc md_color_pack() { return md_color_composite(0,0); }

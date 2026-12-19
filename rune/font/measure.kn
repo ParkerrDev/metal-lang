@@ -117,7 +117,7 @@
     let count = font_decode(font_request[0].length);
     let substitutions = font_table(6);
     var n = count;
-    if substitutions != 0 { n = font_substitute(count); }
+    if substitutions != 0 { n = font_substitute(count,font_tabular); }
     var width = f32(0);
     var i = 0;
     while i < n {

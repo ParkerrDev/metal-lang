@@ -1,0 +1,95 @@
+  # Compact line stream: one little-endian u32 verb (M/L/Z), then x,y.
+  # A new move replaces the last one while its subpath is still empty.
+  proc sv_flat_point(c, x:f32, y:f32) {
+    if !isfinite(x) || !isfinite(y) { fail("nonfinite SVG point"); }
+    if svg_size >= 12 {
+      let last_ = load32(svg_lines, svg_size - 12);
+      if c == 77 && last_ == 77 { svg_size = svg_size - 12; }
+      if c == 90 && last_ == 90 { return 0; }
+    }
+    if svg_size > len(svg_lines) - 12 { fail("SVG point buffer full"); }
+    store32(svg_lines, svg_size, c);
+    store32(svg_lines, svg_size + 4, i64(to_bits(x)));
+    store32(svg_lines, svg_size + 8, i64(to_bits(y)));
+    svg_size = svg_size + 12;
+    return 0;
+  }
+
+  proc sv_distance(x:f32, y:f32):f32 {
+    return sqrt(x * x + y * y);
+  }
+
+  # Rune samples the control polygon at ceil(sqrt(length / 0.1) / 2)
+  # intervals. Keep the quadratic and cubic evaluation orders distinct.
+  proc sv_flat_curve(kind_, a:f32, b:f32, u:f32, v:f32, x:f32, y:f32) {
+    let px = from_bits32(u64(load32(svg_lines, svg_size - 8)));
+    let py = from_bits32(u64(load32(svg_lines, svg_size - 4)));
+    var length_ = sv_distance(a - px, b - py);
+    if kind_ == 67 { length_ = length_ + sv_distance(u - a, v - b); }
+    length_ = length_ + sv_distance(x - u, y - v);
+    let steps_ = sqrt(length_ / (f32(1) / f32(10))) / f32(2);
+    var count = 256;
+    var low_ = 1;
+    while low_ < count {
+      let mid_ = (low_ + count) / 2;
+      if f32(mid_) < steps_ { low_ = mid_ + 1; } else { count = mid_; }
+    }
+    var i = 1;
+    while i <= count {
+      let t = f32(i) / f32(count);
+      let s = f32(1) - t;
+      if kind_ == 81 {
+        let w = f32(2) * s * t;
+        sv_flat_point(76, s * s * px + w * a + t * t * x, s * s * py + w * b + t * t * y);
+      } else {
+        let w0 = s * s * s;
+        let w1 = f32(3) * s * s * t;
+        let w2 = f32(3) * s * t * t;
+        let w3 = t * t * t;
+        sv_flat_point(76, w0 * px + w1 * a + w2 * u + w3 * x, w0 * py + w1 * b + w2 * v + w3 * y);
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc sv_coord(at):f32 {
+    return from_bits32(u64(load32(svg_ops, at)));
+  }
+
+  proc sv_flat_arc(px:f32, py:f32) {
+    svg_used = 0;
+    sv_arc(px, py);
+    var p = 0;
+    while p < svg_used {
+      if load32(svg_ops, p) == 76 { sv_flat_point(76, sv_x, sv_y); } else {
+        sv_flat_curve(67, sv_coord(p+4), sv_coord(p+8), sv_coord(p+12), sv_coord(p+16),
+                      sv_coord(p+20), sv_coord(p+24));
+      }
+      p = p + 28;
+    }
+    return 0;
+  }
+
+  proc svg_flatten(start_, end_) {
+    svg_size = 0;
+    svg_begin(start_, end_);
+    var px = f32(0);
+    var py = f32(0);
+    var c = svg_next();
+    while c > 0 {
+      if c != 77 && c != 90 && svg_size > 0 && load32(svg_lines, svg_size - 12) == 90 {
+        sv_flat_point(77, px, py);
+      }
+      if c == 65 { sv_flat_arc(px, py); } else {
+        if c == 81 || c == 67 {
+          let j = sv_arity(c) - 4;
+          sv_flat_curve(c, svg_args[0], svg_args[1], svg_args[j], svg_args[j + 1], sv_x, sv_y);
+        } else { sv_flat_point(c, sv_x, sv_y); }
+      }
+      px = sv_x;
+      py = sv_y;
+      c = svg_next();
+    }
+    return c;
+  }

@@ -575,11 +575,82 @@ t_prec:
     jmp .Lte_more
 1:  dual REM,0x48,0x99,0x48,0xf7,0xf9,0x48,0x89,0xd0
     jmp .Lte_more
+# Keep the short-circuit edges of one AND or OR chain together. Each
+# owned comparison ends with SETcc AL and MOVZX EAX,AL. Branch on the
+# same flags instead. The skipped path still owes a canonical Boolean.
+# R15 links pending rel32 fields, newest first, as offsets from image.
+.Lte_chain:
+    xor r15d,r15d
+    push rbx                       # common comparison, or zero if mixed
+.Lte_edge:
+    movzx eax,byte ptr [rbx+21]
+    xor al,0x10                    # SETcc to Jcc
+    cmp r14d,1
+    je 1f
+    xor al,1                       # AND skips on false
+1:  mov rdi,[code_end]
+    mov [rdi-5],al                 # keep the 0F prefix
+    mov [rdi-4],r15d
+    lea r15,[rdi-4]
+    sub r15,offset image
+    lea edi,[r14+1]
+    call t_prec
+    cmp eax,1
+    jne type_error
+    call t_clear_bounds
+    cmp rdx,[rsp]
+    je 1f
+    mov qword ptr [rsp],0
+1:  test rdx,rdx
+    jz .Lte_join
+    mov eax,[r13]
+    cmp [tok],rax
+    jne .Lte_join
+    mov rbx,rdx
+    call next
+    jmp .Lte_edge
+
+.Lte_join:
+    pop rbx
+    test rbx,rbx
+    jz 3f
+    # Identical comparisons can all enter the final SETcc with the
+    # original flags intact. No separate Boolean literal is needed.
+    mov rcx,[code_end]
+    sub rcx,6
+    jmp 2f
+3:  cmp r14d,1
+    je 1f
+    emit 0xeb,2,0x31,0xc0          # fall through with RHS or return false
+    mov rcx,[code_end]
+    sub rcx,2
+    jmp 2f
+1:  emit 0xeb,5,0xb8,1,0,0,0      # fall through with RHS or return true
+    mov rcx,[code_end]
+    sub rcx,5
+2:  lea rdi,[r15+image]
+    mov r15d,[rdi]
+    mov rax,rcx
+    sub rax,rdi
+    sub eax,4
+    mov [rdi],eax
+    test r15d,r15d
+    jnz 2b
+    # A common SETcc remains replaceable by the next consuming guard.
+    jmp .Lte_more
+
 .Lte_short:
     mov qword ptr [rsp],0
-    xor ebx,ebx
     cmp r12,1
     jne type_error
+    # Only signed x86 comparisons supply an operator tag here.
+    test rbx,rbx
+    jz 1f
+    cmp qword ptr [ghost],0
+    jne 1f
+    cmp qword ptr [t_opt],0
+    jne .Lte_chain
+1:  xor ebx,ebx
     web task_short
     dual TEST,0x48,0x85,0xc0
     cmp r14d,1
@@ -599,7 +670,7 @@ t_prec:
     call t_clear_bounds
     jmp .Lte_more
 .Lte_done:
-    # Only a final, unconditional x86 comparison owns its SETcc tail.
+    # A nonzero tag owns the final SETcc on every path to this result.
     pop r8
     mov rdx,rbx
     mov rax,r12
@@ -739,6 +810,8 @@ t_atom:
     je .Lta_id
     cmp r12,NUM
     je .Lta_num
+    cmp r12,T_B3COMPRESS
+    je .Lta_builtin
     cmp r12,T_ZSTDSEQ
     jb 1f
     cmp r12,T_DIRRECORD
@@ -1214,7 +1287,10 @@ t_user:
     test rcx,rcx
     jz need_int
     jmp type_error
-4:  call push_result
+4:  test r12,r12
+    jnz 5f
+    mov r13,[code_end]             # start of first push, local to this call
+5:  call push_result
     inc r12
     cmp qword ptr [tok],44
     jne 2f
@@ -1265,12 +1341,49 @@ t_user:
 .equ TA_DIRRECORD,TB_DIRRECORD+1
 .equ TB_SEARCHDIR,67
 .equ TA_SEARCHDIR,TB_SEARCHDIR+1
-.equ TB_WORDSPANS,69
+.equ TB_WORDSPANS,81
 .equ TA_WORDSPANS,TB_WORDSPANS+1
 .equ TB_CRCBYTES,TB_WORDSPANS+1
 .equ TA_CRCBYTES,TB_CRCBYTES+1
+.equ TB_LOCALCONNECT,84
+.equ TB_MEMORYFILE,85
+.equ TB_SENDFD,86
+.equ TB_RECVFDS,87
+.equ TB_PIPEFDS,88
+.equ TB_RENAME_NEW,89
+.equ TA_RENAME_NEW,TB_RENAME_NEW+1
+.equ TA_PIPEFDS,TB_PIPEFDS+1
+.equ TA_RECVFDS,TB_RECVFDS+1
+.equ TA_SENDFD,TB_SENDFD+1
+.equ TA_LOCALCONNECT,TB_LOCALCONNECT+1
+.equ TB_RMDIR,83
+.equ TA_RMDIR,TB_RMDIR+1
 .equ TB_FINDPAIR,68
 .equ TA_FINDPAIR,TB_FINDPAIR+1
+.equ TB_UNIXSECONDS,69
+.equ TA_UNIXSECONDS,TB_UNIXSECONDS+1
+.equ TB_TTYSIZE,70
+.equ TA_TTYSIZE,TB_TTYSIZE+1
+.equ TB_CLOEXEC,71
+.equ TA_CLOEXEC,TB_CLOEXEC+1
+.equ TB_PASSFD,72
+.equ TA_PASSFD,TB_PASSFD+1
+.equ TB_TTYWATCH,73
+.equ TA_TTYWATCH,TB_TTYWATCH+1
+.equ TB_TTYGET,74
+.equ TA_TTYGET,TB_TTYGET+1
+.equ TB_TTYSET,75
+.equ TA_TTYSET,TB_TTYSET+1
+.equ TB_OPENPLAIN,76
+.equ TA_OPENPLAIN,TB_OPENPLAIN+1
+.equ TB_FILEMARK,77
+.equ TA_FILEMARK,TB_FILEMARK+1
+.equ TB_FDMARK,78
+.equ TA_FDMARK,TB_FDMARK+1
+.equ TB_REALUID,79
+.equ TA_REALUID,TB_REALUID+1
+.equ TB_B3COMPRESS,80
+.equ TA_B3COMPRESS,TB_B3COMPRESS+1
 t_compact_args: .asciz "rii"       # after out, at, work: src, start, length
 t_span_args: .asciz "ririi"         # after words: paths, size, source, start, length
 # P reuses the first read-only buffer with offset zero. Only the
@@ -1345,8 +1458,27 @@ t_args:
     .asciz "rii"                   # dirrecord(packet,position,limit)
     .asciz "irii"                  # searchdir(fd,path,start,n)
     .asciz "riiiiii"               # findpair(buf,start,n,gap,left,right,mask)
+    .asciz ""                      # unixseconds()
+    .asciz "i"                     # ttysize(fd)
+    .asciz "i"                     # cloexec(fd)
+    .asciz "i"                     # passfd(fd)
+    .asciz ""                      # ttywatch()
+    .asciz "b"                     # ttyget(mode)
+    .asciz "r"                     # ttyset(mode)
+    .asciz "ri"                   # openplain
+    .asciz "riw"                   # filemark
+    .asciz "iw"                   # fdmark
+    .asciz ""                   # realuid
+    .asciz "brii"                  # b3compress(state,input,start,n)
     .asciz "riivi"                 # wordspans(buf,start,n,spans,limit)
     .asciz "riii"                  # crcbytes(buf,start,n,prior)
+    .asciz "ri"                    # rmdir(path,n)
+    .asciz "ri"                    # localconnect(path,n)
+    .asciz ""                      # memoryfile()
+    .asciz "iiri"                  # sendfd(socket,fd,data,n)
+    .asciz "ibiw"                  # recvfds(socket,data,n,rights)
+    .asciz "w"                     # pipefds(ends)
+    .asciz "riri"                  # rename_new(from,n,to,m)
 .text
 t_builtin:
     save
@@ -1406,6 +1538,17 @@ t_try_builtin:
     call t_fs_init
 .Ltb_start:
     mov r12,[tok]
+    cmp r12,T_B3COMPRESS
+    jne 1f
+    cmp qword ptr [wasm_target],0
+    je 2f
+    error "E09 b3compress requires a native target"
+2:  add qword ptr [stack_budget],128
+    cmp qword ptr [stack_budget],1048576
+    ja large
+    mov r12d,TB_B3COMPRESS
+    jmp .Ltb_signature
+1:
     cmp r12,T_ZSTDSEQ
     jb 1f
     cmp r12,T_DIRRECORD
@@ -1506,7 +1649,28 @@ t_try_builtin:
     cmp r12,T_WRAP_SUM64
     ja stream_policy
 4:
-    cmp r12,T_SPAWN
+    cmp r12,T_OPENPLAIN
+    jb 1f
+    cmp r12,T_REALUID
+    ja 1f
+    call t_mark_init
+    sub r12,T_OPENPLAIN-TB_OPENPLAIN
+    jmp 7f
+1:  cmp r12,T_PASSFD
+    jb 1f
+    cmp r12,T_TTYSET
+    ja 1f
+    call t_tty_init
+    sub r12,T_PASSFD-TB_PASSFD
+    jmp 7f
+1:  cmp r12,T_UNIXSECONDS
+    jb 1f
+    cmp r12,T_CLOEXEC
+    ja 1f
+    call t_proc_init
+    sub r12,T_UNIXSECONDS-TB_UNIXSECONDS
+    jmp 7f
+1:  cmp r12,T_SPAWN
     jb .Ltb_classic
     cmp r12,T_GETENV
     ja .Ltb_classic
@@ -1514,6 +1678,24 @@ t_try_builtin:
     sub r12,T_SPAWN-35
     jmp 7f
 .Ltb_classic:
+    cmp r12,T_LOCALCONNECT
+    jb 1f
+    cmp r12,T_PIPEFDS
+    ja 1f
+    call t_proc_init
+    sub r12,T_LOCALCONNECT-TB_LOCALCONNECT
+    jmp 7f
+1:  cmp r12,T_RENAME_NEW
+    jne 1f
+    call t_files_init
+    mov r12d,TB_RENAME_NEW
+    jmp 7f
+1:  cmp r12,T_RMDIR
+    jne 1f
+    call t_files_init
+    mov r12d,TB_RMDIR
+    jmp 7f
+1:
     cmp r12,T_CREATE
     jb .Ltb_older
     cmp r12,T_MKDIR
@@ -1707,10 +1889,13 @@ t_try_builtin:
     mov rbx,rax
     # Decoder buffers retain their allocation identity through every
     # borrow. Sources may alias each other but never a mutable buffer.
+    cmp r12,TB_B3COMPRESS
+    je .Ltb_codec
     cmp r12,TB_ZSTDSEQ
     jb .Ltb_noncodec
     cmp r12,TB_HUFFREAD
     ja .Ltb_noncodec
+.Ltb_codec:
     cmp r14,2
     jne 1f
     push qword ptr [rbx+T_STORAGE]
@@ -1819,6 +2004,9 @@ t_try_builtin:
     jne type_error
     cmp qword ptr [rbx+T_SORT],0
     jne type_error
+    mov eax,2
+    cmp r12,TB_PIPEFDS
+    je .Ltb_meta_words
     mov eax,10
     cmp r12,TB_DISKMETA
     je .Ltb_disk_words
@@ -1874,10 +2062,13 @@ t_try_builtin:
     inc r13
     jmp .Ltb_loop
 .Ltb_end:
+    cmp r12,TB_B3COMPRESS
+    je .Ltb_codec_done
     cmp r12,TB_ZSTDSEQ
     jb 1f
     cmp r12,TB_HUFFREAD
     ja 1f
+.Ltb_codec_done:
     pop rax
     cmp r12,TB_ZSTDSEQ
     jne 1f

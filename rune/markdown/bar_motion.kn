@@ -1,0 +1,76 @@
+  # Rune ScrollBarStyle::table_overlay. A floating pill consumes no layout.
+  proc md_bar_length(width_:f32,hidden_:f32):f32 {
+    let track_=width_-f32(8);
+    return fmin(track_,fmax(f32(24),track_*width_/fmax(f32(1),width_+hidden_)));
+  }
+
+  # CSS ease (0.25, 0.1, 0.25, 1). Invert x before evaluating y.
+  proc md_bar_ease(us_):f32 {
+    if us_<=0 { return f32(0); }
+    if us_>=200000 { return f32(1); }
+    let x_=f64(us_)/f64(200000);
+    var lo_=f64(0);
+    var hi_=f64(1);
+    var i_=0;
+    while i_<26 {
+      let t_=(lo_+hi_)/f64(2);
+      let u_=t_*(f64(3)-f64(3)*t_+f64(4)*t_*t_)/f64(4);
+      if u_<x_ { lo_=t_; } else { hi_=t_; }
+      i_=i_+1;
+    }
+    return f32(hi_*(f64(3)+hi_*(f64(24)-f64(17)*hi_))/f64(10));
+  }
+
+  # A critical spring can reverse halfway through a tint transition.
+  # Integrate the weight once, then mix all premultiplied OKLab lanes.
+  proc md_bar_color(a_,b_,weight_:f32) {
+    if weight_<=f32(0) { return a_; }
+    if weight_>=f32(1) { return b_; }
+    md_color_load(a_,0);
+    md_color_load(b_,8);
+    var i=0;
+    while i<4 {
+      md_lanes[12+i]=md_lanes[i]+(md_lanes[8+i]-md_lanes[i])*weight_;
+      i=i+1;
+    }
+    return md_color_pack();
+  }
+
+  # The table uses a 200 ms critical spring. Its overlay follows the
+  # presented content with a separate 150 ms spring. Preserve velocity
+  # across consecutive completed rows and check both future extrema.
+  proc md_resize_step(i_,dt_,hz_:f32) {
+    let goal_=glide_goal[i_];
+    let d_=glide_error[i_];
+    let v_=glide_speed[i_];
+    if d_==f32(0) && v_==f32(0) { return 0; }
+    let t_=f32(f64(md_bar_min(dt_,1000000))/f64(1000000));
+    let w_=from_bits32(u64(1086918619))*hz_;
+    let b_=v_+w_*d_;
+    let decay_=md_enter_exp(w_*t_);
+    let off_=(d_+b_*t_)*decay_;
+    let speed_=(v_-w_*b_*t_)*decay_;
+    let eps_=f32(1)/f32(128);
+    if off_<=eps_ && off_>=-eps_ && speed_<=eps_*f32(10) && speed_>=-eps_*f32(10) &&
+       md_color_tail(d_,b_,w_,t_,eps_)==1 && md_color_tail(v_,-w_*b_,w_,t_,eps_*f32(10))==1 {
+      glide_value[i_]=goal_;
+      glide_error[i_]=f32(0);
+      glide_speed[i_]=f32(0);
+      return 0;
+    }
+    glide_value[i_]=goal_+off_;
+    glide_error[i_]=off_;
+    glide_speed[i_]=speed_;
+    return 1;
+  }
+
+  proc md_resize_goal(i_,to_:f32,snap_) {
+    if glide_goal[i_]!=to_ { glide_error[i_]=glide_value[i_]-to_; }
+    glide_goal[i_]=to_;
+    if snap_==1 {
+      glide_value[i_]=to_;
+      glide_error[i_]=f32(0);
+      glide_speed[i_]=f32(0);
+    }
+    return 0;
+  }

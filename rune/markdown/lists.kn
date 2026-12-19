@@ -1,0 +1,290 @@
+  proc md_lazy_byte(q) {
+    if q >= md_tab_begin && q < md_tab_end && md_tab_width[q-md_tab_begin] == 5 { return 1; }
+    return 0;
+  }
+
+  # Parse one marker. Ordered markers allow one to nine decimal digits.
+  proc md_marker_column(q, e, indent) {
+    if q >= e { return 0; }
+    var p = q;
+    md_number = -1;
+    if ar[p] >= 48 && ar[p] <= 57 {
+      md_number = 0;
+      while p < e && p - q < 9 && ar[p] >= 48 && ar[p] <= 57 {
+        md_number = md_number * 10 + ar[p] - 48;
+        p = p + 1;
+      }
+      if p == e || (ar[p] != 46 && ar[p] != 41) { return 0; }
+    } else {
+      if ar[p] != 42 && ar[p] != 43 && ar[p] != 45 { return 0; }
+    }
+    md_marker = ar[p];
+    p = p + 1;
+    if p < e && ar[p] != 32 && ar[p] != 9 { return 0; }
+    md_body = md_trim_left(p, e);
+    md_literal_start = 0;
+    md_padding = p-q+1;
+    if md_body < e {
+      let at = md_strip_columns(p,md_body,indent+p-q,5);
+      if md_scanned_columns >= 5 {
+        md_literal_start = at;
+        md_literal_spaces = md_scanned_columns-5;
+      } else { md_padding = p-q+md_scanned_columns; }
+    }
+    return 1;
+  }
+
+  proc md_marker_at(q,e) { return md_marker_column(q,e,0); }
+
+  # Rune's active task extension applies only to bullets with content.
+  proc md_task_item(i, s, e) {
+    md_items[i].state = 0;
+    md_items[i].bracket = 0;
+    if s + 3 == md_input_end { return 0; }
+    if e - s < 3 || ar[s] != 91 || ar[s + 2] != 93 { return 0; }
+    if s + 3 < e && ar[s + 3] != 32 && ar[s + 3] != 9 { return 0; }
+    let c = ar[s + 1];
+    let body = md_trim_left(s + 3, e);
+    if c == 32 || c == 9 { md_items[i].state = 1; }
+    if c == 120 || c == 88 { md_items[i].state = 2; }
+    if c == 126 && md_items[i].number < 0 && body < e { md_items[i].state = 3; }
+    if md_items[i].state != 0 {
+      md_items[i].bracket = s;
+      md_items[i].start = body;
+    }
+    return 0;
+  }
+
+  # A markerless row continues a previous item's body. Its parent points
+  # directly to that marker, even after a nested list returned to it.
+  proc md_owner(i) {
+    if i < md_floor { return -1; }
+    if md_items[i].marker == 0 { return md_items[i].parent; }
+    return i;
+  }
+
+  proc md_part(owner,s,e) {
+    let i = md_count;
+    if owner == i-1 && md_items[owner].block == 0 &&
+       (md_items[owner].start == md_items[owner].stop || md_items[owner].start == s) {
+      md_items[owner].start = s;
+      md_items[owner].stop = e;
+      return owner;
+    }
+    if i >= len(md_items) { fail("too many Markdown items"); }
+    md_items[i].parent = owner;
+    md_items[i].column = md_items[owner].column;
+    md_items[i].marker = 0;
+    md_items[i].state = 0;
+    md_items[i].group = md_items[owner].group;
+    md_items[i].number = md_items[owner].number;
+    md_items[i].last = i;
+    md_items[i].bracket = 0;
+    md_items[i].start = s;
+    md_items[i].stop = e;
+    md_items[i].block = 0;
+    md_items[i].extra = 0;
+    md_count = i+1;
+    return i;
+  }
+
+  # A code body cannot consume a nonblank line outside its item. A
+  # fence may outdent to the item's column, including a closing fence.
+  proc md_list_code(i,first,end,marker,width,extra) {
+    let col_ = md_items[i].column;
+    md_items[i].block = 7;
+    if width == 0 { md_item_opener[i] = 0; }
+    md_items[i].extra = extra;
+    md_items[i].start = first;
+    md_items[i].stop = first;
+    var p = first;
+    while p < end {
+      let e = md_eol(p,end);
+      let q = md_trim_left(p,e);
+      let next = md_min(findbyte(ar,e,end-e,10)+1,end);
+      if q < e {
+        let indent = md_columns_before(p,q);
+        if indent < col_ { return p; }
+        if width == 0 {
+          if indent < col_+4 { return p; }
+        } else {
+          if indent < col_+4 && ar[q] == marker {
+            let run = md_run(q,e,marker);
+            let tail = e-q-run-md_run(q+run,e,32);
+            if md_closes(width,run,tail) == 1 {
+              md_item_opener[i] = 0-md_item_opener[i];
+              return md_after_line(e,end);
+            }
+          }
+        }
+      }
+      if width > 0 || q < e { md_items[i].stop = next; }
+      p = next;
+    }
+    return end;
+  }
+
+  # HTML keeps the raw source interval. Like a fenced literal it reads
+  # through LF, but an outdented nonblank line ends the owning item.
+  proc md_item_html(owner,q,end,kind,extra) {
+    let i = md_part(owner,q,q);
+    md_items[i].block = 11;
+    md_items[i].extra = extra;
+    let column = md_items[i].column;
+    var p = q;
+    while p < end {
+      let e = md_eol(p,end);
+      let first = md_trim_left(p,e);
+      if first == e && kind >= 9 { return p; }
+      if p != q && first < e && md_columns_before(p,first) < column { return p; }
+      let lf = findbyte(ar,e,end-e,10);
+      let next = md_min(lf+1,end);
+      md_items[i].stop = next;
+      if kind < 9 && md_html_closed(p,lf,kind) == 1 { return next; }
+      p = next;
+    }
+    return end;
+  }
+
+  # Return the next unread line, or -1 when the item continues as prose.
+  proc md_list_block(owner,p,q,e,end,extra,first) {
+    if q >= e { return -1; }
+    if extra >= 4 {
+      if first == 1 { return md_list_code(md_part(owner,p,e),p,end,0,0,4); }
+      return -1;
+    }
+    if ar[q] == 60 {
+      var prose = 1-first;
+      if md_items[owner].start == q { prose = 0; }
+      let html = md_html_open(q,e,prose);
+      if html > 0 { return md_item_html(owner,q,end,html,extra); }
+    }
+    # An underline can only promote the immediately preceding prose
+    # in this item. An outdented rule belongs to the ancestor it reaches.
+    let prev = md_count-1;
+    if first == 0 && md_owner(prev) == owner && md_items[prev].start < q &&
+       md_items[prev].start < md_items[prev].stop {
+      let level = md_underline(q,e);
+      if level > 0 {
+        md_items[prev].block = level;
+        md_items[prev].extra = 1;
+        md_items[prev].stop = md_trim_right(md_items[prev].start,md_items[prev].stop);
+        return md_after_line(e,end);
+      }
+    }
+    if md_rule(q,e) == 1 {
+      let i = md_part(owner,q,e);
+      md_items[i].block = 8;
+      return md_after_line(e,end);
+    }
+    if ar[q] == 96 || ar[q] == 126 {
+      let width = md_run(q,e,ar[q]);
+      var body = -1;
+      if width >= 3 { body = md_fence_body(q+width,end,ar[q]); }
+      if body >= 0 {
+        let i = md_part(owner,q,e);
+        md_item_opener[i] = 0-q-1;
+        return md_list_code(i,body,end,ar[q],width,extra);
+      }
+    }
+    if ar[q] == 35 {
+      let level = md_run(q,e,35);
+      let rest = q+level;
+      if level <= 6 && (rest == e || ar[rest] == 32 || ar[rest] == 9) {
+        let i = md_part(owner,q,e);
+        let saved = md_start;
+        md_atx(q,e,level);
+        md_items[i].block = level;
+        md_items[i].start = md_start;
+        md_items[i].stop = md_stop;
+        md_start = saved;
+        md_kind = 5;
+        md_level = 0;
+        return md_after_line(e,end);
+      }
+    }
+    return -1;
+  }
+
+  # Walk back to the deepest parent whose content column is reached.
+  # A sibling inherits the first marker's number, ignoring source restarts.
+  proc md_push_item(indent, e) {
+    let i = md_count;
+    var parent = md_owner(i-1);
+    var sibling = -1;
+    while parent >= 0 && indent < md_items[parent].column {
+      sibling = parent;
+      parent = md_items[parent].parent;
+    }
+    var base = 0;
+    if parent >= 0 { base = md_items[parent].column; }
+    if indent - base > 3 { return 0; }
+    if i >= len(md_items) { fail("too many Markdown items"); }
+    var group = i;
+    var ordinal = md_number;
+    if sibling >= 0 && md_items[sibling].marker == md_marker {
+      group = md_items[sibling].group;
+      if ordinal >= 0 { ordinal = md_items[sibling].number + 1; }
+    } else {
+      if i > md_floor && parent < 0 { return 0; }
+    }
+    md_items[i].group = group;
+    md_items[i].last = i;
+    md_items[group].last = i;
+    md_items[i].block = 0;
+    md_items[i].extra = 0;
+    md_items[i].marker = md_marker;
+    md_items[i].number = ordinal;
+    md_items[i].parent = parent;
+    md_items[i].column = indent + md_padding;
+    md_items[i].start = md_body;
+    md_items[i].stop = e;
+    if md_literal_start > 0 {
+      md_items[i].start = md_literal_start;
+      md_item_opener[i] = 0;
+      md_items[i].extra = 5+md_literal_spaces;
+      md_items[i].state = 0;
+      md_items[i].bracket = 0;
+      md_items[i].block = 7;
+    } else { md_task_item(i, md_body, e); }
+    md_count = i + 1;
+    return 1;
+  }
+
+  proc md_list_stop(q, e, end) {
+    if ar[q] == 60 && md_html_open(q,e,1) > 0 { return 1; }
+    if md_rule(q, e) == 1 || ar[q] == 62 { return 1; }
+    if ar[q] == 35 {
+      let rest = q + md_run(q, e, 35);
+      if rest - q <= 6 && (rest == e || ar[rest] == 32 || ar[rest] == 9) { return 1; }
+    }
+    if ar[q] == 96 || ar[q] == 126 {
+      let n = md_run(q, e, ar[q]);
+      if n >= 3 && md_fence_body(q+n, end, ar[q]) >= 0 { return 1; }
+    }
+    return 0;
+  }
+
+  # A second marker may begin a child on the very same line. Each step
+  # consumes at least one marker and separator before trying another.
+  proc md_item_line(indent, e, blank) {
+    if md_count > md_floor && blank == 0 {
+      let prev = md_count - 1;
+      let col_ = md_items[prev].column;
+      if indent >= col_ && md_items[prev].start < md_items[prev].stop &&
+         (indent - col_ > 3 || md_body == e || (md_number >= 0 && md_number != 1)) {
+        md_items[prev].stop = e;
+        return 1;
+      }
+    }
+    if md_push_item(indent, e) == 0 { return 0; }
+    while md_body < e {
+      let prev = md_count - 1;
+      let q = md_body;
+      if md_items[prev].block == 7 || md_items[prev].state != 0 || md_marker_column(q,e,md_items[prev].column) == 0 { return 1; }
+      if md_marker != md_items[prev].marker && md_rule(q, e) == 1 { return 1; }
+      md_items[prev].stop = q;
+      if md_push_item(md_items[prev].column, e) == 0 { return 0; }
+    }
+    return 1;
+  }

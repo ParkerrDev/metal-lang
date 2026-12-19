@@ -16,6 +16,7 @@ from rune.paint.page_replay import digest, run
 from rune.paint.pages import profile
 from rune.paint.replay import check, replay_backdrop, replay_blur, replay_images
 from rune.paint.scene import pack
+from rune.paint.stop_cases import stop_checks
 
 
 class Pages(unittest.TestCase):
@@ -40,8 +41,8 @@ class Pages(unittest.TestCase):
                 pack(scene)
         with self.assertRaises(ValueError):
             pack(dict(frame, pages=[frame["pages"][0]] * 5), compact=True)
-        self.assertEqual(profile(True).input_bytes, 5308492)
-        self.assertEqual(profile(False).input_bytes, 59768956)
+        self.assertEqual(profile(True).input_bytes, 5308500)
+        self.assertEqual(profile(False).input_bytes, 59768964)
 
     def check_legacy(self, command, original):
         reference = json.loads((HERE / "frames.json").read_bytes())
@@ -73,6 +74,7 @@ class Pages(unittest.TestCase):
                         text, output = renderer(compact=compact, pages=True)
                         self.assertEqual(output, profile(compact).output_bytes)
                         build(text, arch, exe)
+                        stop_checks(command, paged=True)
                         stats = run(command, corpus, compact)
                         self.assertEqual(
                             stats,

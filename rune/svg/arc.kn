@@ -1,0 +1,102 @@
+  # One little-endian u32 verb and six binary32 coordinates. Callers
+  # can append many paths to one buffer by retaining svg_used.
+  proc sv_emit(c, a:f32, b:f32, u:f32, v:f32, x:f32, y:f32) {
+    if svg_used < 0 || svg_used > len(svg_ops) - 28 { fail("SVG command buffer full"); }
+    if !isfinite(a) || !isfinite(b) || !isfinite(u) || !isfinite(v) || !isfinite(x) || !isfinite(y) {
+      fail("nonfinite SVG geometry");
+    }
+    store32(svg_ops, svg_used, c);
+    store32(svg_ops, svg_used + 4, i64(to_bits(a)));
+    store32(svg_ops, svg_used + 8, i64(to_bits(b)));
+    store32(svg_ops, svg_used + 12, i64(to_bits(u)));
+    store32(svg_ops, svg_used + 16, i64(to_bits(v)));
+    store32(svg_ops, svg_used + 20, i64(to_bits(x)));
+    store32(svg_ops, svg_used + 24, i64(to_bits(y)));
+    svg_used = svg_used + 28;
+    return 0;
+  }
+
+  proc sv_vertex(c) {
+    return sv_emit(c, f32(0), f32(0), f32(0), f32(0), sv_x, sv_y);
+  }
+
+  proc sv_map_x(x:f64, y:f64):f32 {
+    return f32(sv_ox + sv_cos * sv_rx * x - sv_sin * sv_ry * y);
+  }
+
+  proc sv_map_y(x:f64, y:f64):f32 {
+    return f32(sv_oy + sv_sin * sv_rx * x + sv_cos * sv_ry * y);
+  }
+
+  proc sv_pieces(start_:f64, turn:f64) {
+    let magnitude = sv_abs(turn);
+    if magnitude < f64(1) / f64(1000000000) || !isfinite(turn) { return sv_vertex(76); }
+    var steps_ = 1;
+    while steps_ < 4 && magnitude > f64(steps_) * (sv_pi() / f64(2)) { steps_ = steps_ + 1; }
+    let step_ = turn / f64(steps_);
+    let quarter = step_ / f64(4);
+    let alpha_ = (f64(4) / f64(3)) * (sv_sine(quarter) / sv_cosine(quarter));
+    var j = 0;
+    while j < steps_ {
+      let t = start_ + f64(j) * step_;
+      let s0 = sv_sine(t);
+      let c0 = sv_cosine(t);
+      let s1 = sv_sine(t + step_);
+      let c1 = sv_cosine(t + step_);
+      let a = c0 - alpha_ * s0;
+      let b = s0 + alpha_ * c0;
+      let u = c1 + alpha_ * s1;
+      let v = s1 - alpha_ * c1;
+      var x = sv_x;
+      var y = sv_y;
+      if j + 1 < steps_ { x = sv_map_x(c1, s1); y = sv_map_y(c1, s1); }
+      sv_emit(67, sv_map_x(a, b), sv_map_y(a, b), sv_map_x(u, v), sv_map_y(u, v), x, y);
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  # Endpoint to center parameterization in the rotated ellipse frame.
+  proc sv_arc(px:f32, py:f32) {
+    sv_rx = sv_abs(f64(svg_args[0]));
+    sv_ry = sv_abs(f64(svg_args[1]));
+    let rad = sv_radians(svg_args[2]);
+    sv_cos = sv_cosine(rad);
+    sv_sin = sv_sine(rad);
+    let dx = (f64(px) - f64(sv_x)) / f64(2);
+    let dy = (f64(py) - f64(sv_y)) / f64(2);
+    let x = sv_cos * dx + sv_sin * dy;
+    let y = -sv_sin * dx + sv_cos * dy;
+    var xx = sv_rx * sv_rx;
+    var yy = sv_ry * sv_ry;
+    let ratio = (x * x) / xx + (y * y) / yy;
+    if !isfinite(ratio) { return sv_vertex(76); }
+    if ratio > f64(1) {
+      let k = sqrt(ratio);
+      sv_rx = sv_rx * k;
+      sv_ry = sv_ry * k;
+      xx = sv_rx * sv_rx;
+      yy = sv_ry * sv_ry;
+    }
+    let denom = xx * (y * y) + yy * (x * x);
+    let prod = xx * yy;
+    if !isfinite(prod) || denom <= f64(0) || !isfinite(denom) { return sv_vertex(76); }
+    var scale_ = f64(0);
+    if prod > denom { scale_ = sqrt((prod - denom) / denom); }
+    if svg_args[3] == svg_args[4] { scale_ = -scale_; }
+    let a = scale_ * (sv_rx * y / sv_ry);
+    let b = scale_ * -(sv_ry * x / sv_rx);
+    sv_ox = sv_cos * a - sv_sin * b + (f64(px) + f64(sv_x)) / f64(2);
+    sv_oy = sv_sin * a + sv_cos * b + (f64(py) + f64(sv_y)) / f64(2);
+    let bound_ = f64(from_bits32(2139095039u)) / f64(4);
+    if !isfinite(sv_ox) || !isfinite(sv_oy) || sv_rx > bound_ || sv_ry > bound_ ||
+        sv_abs(sv_ox) > bound_ || sv_abs(sv_oy) > bound_ { return sv_vertex(76); }
+    let ux = (x - a) / sv_rx;
+    let uy = (y - b) / sv_ry;
+    let vx = (-x - a) / sv_rx;
+    let vy = (-y - b) / sv_ry;
+    var turn = sv_angle(ux * vy - uy * vx, ux * vx + uy * vy);
+    if svg_args[4] == f32(0) && turn > f64(0) { turn = turn - f64(2) * sv_pi(); }
+    if svg_args[4] == f32(1) && turn < f64(0) { turn = turn + f64(2) * sv_pi(); }
+    return sv_pieces(sv_angle(uy, ux), turn);
+  }

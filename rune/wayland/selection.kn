@@ -1,0 +1,108 @@
+  proc wl_device_bind() {
+    if wl_clip_enabled==0 || wl_manager==0 || wl_objects[3]!=1 { return 1; }
+    if wl_manager_id==0 {
+      wl_manager_id=wl_next_id;
+      wl_device_id=wl_next_id+1;
+      wl_next_id=wl_next_id+2;
+      store32(wl_out,8,wl_manager);
+      let at=wl_string(12,put(wl_name,0,"wl_data_device_manager"));
+      store32(wl_out,at,3); store32(wl_out,at+4,wl_manager_id);
+      if wl_send(2,0,at+8)==0 { return 0; }
+      wl_objects[wl_manager_id]=1;
+    }
+    if wl_objects[wl_device_id]==0 {
+      store32(wl_out,8,wl_device_id); store32(wl_out,12,3);
+      if wl_send(wl_manager_id,1,16)==0 { return 0; }
+      wl_objects[wl_device_id]=1;
+    }
+    return 1;
+  }
+
+  proc wl_clip_clear() {
+    if wl_clip_due!=0 {
+      wl_clip_due=0;
+      try close(wl_pipe[0]) else { return 0; }
+    }
+    if wl_clip_size>len(wl_clip_data) { wl_clip_size=len(wl_clip_data); }
+    while wl_clip_size>0 {
+      wl_clip_size=wl_clip_size-1;
+      wl_clip_data[wl_clip_size]=0;
+    }
+    return 0;
+  }
+
+  proc wl_destroy_offer(id) {
+    if id==0 { return 1; }
+    return wl_send(id,2,8);
+  }
+
+  proc wl_mime(kind) {
+    if kind==4 { return put(wl_name,0,"text/plain;charset=utf-8"); }
+    if kind==3 { return put(wl_name,0,"text/plain;charset=UTF-8"); }
+    if kind==2 { return put(wl_name,0,"UTF8_STRING"); }
+    return put(wl_name,0,"text/plain");
+  }
+
+  include "rune/wayland/source.kn"
+
+  proc wl_device_stop() {
+    if wl_objects[wl_device_id]!=1 { return 1; }
+    wl_clip_clear();
+    if wl_drop_source(wl_owner)==0 || wl_destroy_offer(wl_selection)==0 ||
+       wl_destroy_offer(wl_offer)==0 || wl_destroy_offer(wl_drag)==0 || wl_send(wl_device_id,2,8)==0 { return 0; }
+    wl_selection=0; wl_drag=0; wl_offer=0; wl_objects[wl_device_id]=2;
+    return 1;
+  }
+
+  proc wl_device_event(id,op_,n) {
+    if wl_objects[wl_device_id]==2 { return 1; }
+    if wl_objects[wl_device_id]!=1 { return 0; }
+    if id!=wl_device_id {
+      if id!=wl_offer && id!=wl_drag && id!=wl_selection { return 0; }
+      if (op_==1 || op_==2) && n==12 { return 1; }
+      if op_!=0 || n<16 { return 0; }
+      let size=load32(wl_in,8);
+      if size<2 || 12+(size+3)/4*4!=n || findbyte(wl_in,12,size,0)!=11+size { return 0; }
+      if id==wl_offer {
+        var k=4;
+        while k>wl_offer_type {
+          if wl_mime(k)==size-1 && cmpbytes(wl_in,12,wl_name,0,size-1)==0 {
+            wl_offer_type=k;
+          }
+          k=k-1;
+        }
+      }
+      return 1;
+    }
+    if op_==0 && n==12 {
+      let fresh=load32(wl_in,8);
+      if fresh<4278190080 || fresh==wl_selection || fresh==wl_drag || wl_offer!=0 { return 0; }
+      wl_offer=fresh; wl_offer_type=0;
+      return 1;
+    }
+    if op_==5 && n==12 {
+      let next=load32(wl_in,8);
+      if next!=0 && next!=wl_offer { return 0; }
+      wl_clip_clear();
+      if wl_destroy_offer(wl_selection)==0 { return 0; }
+      wl_selection=next; wl_selection_type=0;
+      if next!=0 { wl_selection_type=wl_offer_type; wl_offer=0; }
+      if wl_selection_type!=0 { return 16; }
+      return 1;
+    }
+    # Keep drag offers separate. Never accept a drop as a paste.
+    if op_==1 && n==28 && load32(wl_in,12)==8 {
+      let drag=load32(wl_in,24);
+      if wl_drag!=0 || (drag!=0 && drag!=wl_offer) { return 0; }
+      wl_drag=drag;
+      if drag!=0 { wl_offer=0; }
+      return 1;
+    }
+    if (op_==2 || op_==4) && n==8 {
+      if wl_destroy_offer(wl_drag)==0 { return 0; }
+      wl_drag=0; return 1;
+    }
+    if op_==3 && n==20 { return 1; }
+    return 0;
+  }
+

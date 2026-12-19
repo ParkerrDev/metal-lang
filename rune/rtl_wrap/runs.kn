@@ -102,7 +102,7 @@
       font_clusters[i-first].stop = bd_atoms[j].stop;
       i = i+1;
     }
-    if font_table(6) != 0 && font_substitute(last-first) != last-first { return 4; }
+    if font_table(6) != 0 && font_substitute(last-first,0) != last-first { return 4; }
     i = first;
     while i < last {
       let j = bd_index(first,last,back,i-first);
@@ -126,7 +126,7 @@
     while i < n {
       script = rw_script(rt_letter[i],script);
       rt_script[i] = script;
-      bh_group[i] = 1+6*bd_atoms[i].level+2*script+rt_face[i];
+      bh_group[i] = 1+9*bd_atoms[i].level+3*script+rt_face[i];
       i = i+1;
     }
     font_face = 1;

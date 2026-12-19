@@ -43,8 +43,11 @@
     return found;
   }
 
-  proc font_features(slot) {
-    let index = 2*font_face+slot-6;
+  # A separate GSUB plan keeps figure selection local to a text run.
+  proc font_plan(slot,tabular_) {
+    var index = 2*font_face+slot-6;
+    if tabular_ == 1 { index = 16+font_face; }
+    font_counts[index] = 0;
     if font_table(slot) == 0 { return 0; }
     if font_u16(font_lo) != 1 { fail("unsupported font layout version"); }
     let lang = font_language();
@@ -60,8 +63,10 @@
       if id >= font_u16(features) { fail("invalid font feature"); }
       let rec = features+2+6*id;
       let tag = font_u32(rec);
-      # kern, calt, liga
-      if (slot == 7 && tag == 1801810542) || (slot == 6 && (tag == 1667329140 || tag == 1818847073)) {
+      # kern, calt, liga and optional tnum
+      if (slot == 7 && tag == 1801810542) ||
+         (slot == 6 && (tag == 1667329140 || tag == 1818847073 ||
+                        (tabular_ == 1 && tag == 1953396077))) {
         let feature = font_offset(features,rec+4);
         let total = font_u16(feature+2);
         if count+total > 16 { fail("unsupported font lookup count"); }
@@ -83,6 +88,10 @@
     }
     font_counts[index] = count;
     return 0;
+  }
+
+  proc font_features(slot) {
+    return font_plan(slot,0);
   }
 
   # Coverage returns an index or -1. A missing class is class zero.

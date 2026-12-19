@@ -1,0 +1,47 @@
+  # Each document key precedes a nonnegative binary32 line count.
+  proc md_reveal_load(size_) {
+    var p_=0;
+    var count_=0;
+    while p_<size_ {
+      if p_+8>size_ || count_>=64 { fail("short or excessive reveal records"); }
+      let length_=load32(out,p_);
+      let bits_=load32(out,p_+4);
+      if length_<1 || length_>64 || p_+8+length_>size_ || bits_>=2139095040 {
+        fail("invalid paragraph reveal");
+      }
+      p_=p_+8+length_;
+      count_=count_+1;
+    }
+    copybytes(md_reveal_data,0,out,0,size_);
+    md_reveal_size=size_;
+    return 0;
+  }
+
+  proc md_reveal_lookup(s_,n_) {
+    var p_=0;
+    while p_<md_reveal_size {
+      let length_=load32(md_reveal_data,p_);
+      if length_==n_ && cmpbytes(ar,s_,md_reveal_data,p_+8,n_)==0 {
+        return load32(md_reveal_data,p_+4);
+      }
+      p_=p_+8+length_;
+    }
+    return -1;
+  }
+
+  # The body line is 22.4 points. Round only after multiplying.
+  proc md_reveal_height(bits_):f32 {
+    let lines_=from_bits32(u64(bits_));
+    if lines_>=f32(65536) { return f32(-1); }
+    return lines_*(f32(112)/f32(5));
+  }
+
+  proc md_reveal_ramp() {
+    return md_fade_half(i64(to_bits(f32(84)/f32(5))));
+  }
+
+  proc md_reveal_fade(bits_) {
+    let lines_=from_bits32(u64(bits_));
+    if floor64(f64(lines_))==f64(lines_) { return 0; }
+    return md_reveal_ramp();
+  }

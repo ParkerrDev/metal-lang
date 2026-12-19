@@ -61,7 +61,8 @@ Positions are relative to the displayed run, including any inline padding.
 * `text_span(count,at)` finds a glyph's link. Store sorted, nonempty,
   disjoint ranges as pairs of little-endian u32 values. Each end is
   exclusive. Check the glyph boundary with `text_edge` first. The search
-  returns a one-based ordinal or zero in a gap.
+  returns a one-based ordinal or zero in a gap. P3 reserves 262,144 bytes
+  for 32,768 pairs. It indexes the most recently queried node only.
 
 Run `python3 -B -m rune.text.test_hit` from the repository root. The strict
 laws check UTF-8 leading widths and the shrinking interval at each search

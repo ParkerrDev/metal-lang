@@ -98,6 +98,38 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(failure.stdout, expected)
                     self.assertIn(b"task failed", failure.stderr)
 
+    def test_statement_status(self):
+        source = """task {
+            proc update(n) { byte(1,65); return n; }
+            proc nested(n) { update(n); return 0; }
+            proc main() {
+                if argc()==2 { nested(1); }
+                update(0);
+                if argc()==3 { update(-1); }
+                if argc()==4 { number(-1,42); }
+                return update(7);
+            }
+        }"""
+        message = b"kern: procedure called as a statement returned nonzero\n"
+        for arch, runner in (("x86_64", []), ("aarch64", ["qemu-aarch64-static"])):
+            for flags in ([], ["--opt"]):
+                self.compile("task {proc main(){return 0;}}", arch, ["--io", *flags])
+                self.assertNotIn(message, self.program.read_bytes())
+                for status in (1, 2):
+                    with self.subTest(arch=arch, flags=flags, status=status):
+                        text = source.replace("task {", "task(1) {") if status == 1 else source
+                        self.compile(text, arch, ["--io", *flags])
+                        self.assertEqual(self.program.read_bytes().count(message), 1)
+                        run(["./kern-cross", "audit", self.program])
+                        command = [*runner, self.program]
+                        normal = run(command, 7)
+                        self.assertEqual((normal.stdout, normal.stderr), (b"AA", b""))
+                        for args, printed in [(["first"], b"A"), (["later", "call"], b"AA")]:
+                            bad = run(command + args, status)
+                            self.assertEqual((bad.stdout, bad.stderr), (printed, message))
+                        fault = run(command + ["bad", "file", "descriptor"], status)
+                        self.assertEqual(fault.stderr, b"kern: task failed (I/O, range or overflow)\n")
+
     def test_task_checksum(self):
         # Both CPU profiles must check the same bytes, including all tail lengths.
         for size in range(1, 9):

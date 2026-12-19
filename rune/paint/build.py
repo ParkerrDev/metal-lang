@@ -50,7 +50,10 @@ def renderer(outline=None, *, compact=False, pages=False):
         files = (
             "scalars",
             "distance",
+            "edge",
+            "edge_stops",
             "clip",
+            "round_half",
             "half",
             "trig",
             "transform",
@@ -60,6 +63,7 @@ def renderer(outline=None, *, compact=False, pages=False):
             "gaussian",
             "blur",
             "composite",
+            "shadow_integral",
             "shadow",
             "power",
             "boxes",

@@ -1,0 +1,24 @@
+# Task and list dimensions use 64ths of a point. A zero left or top
+# means automatic placement. An explicit inset is encoded as value + 1.
+fn md_task_dim(v) = min(65536,max(0,v))
+fn md_task_gap(base_,size_,left_) =
+  if left_<=0 { 512 }
+  else { max(0,md_task_dim(base_)+1-md_task_dim(left_)-md_task_dim(size_)) }
+
+fn md_task_lead(base_,indent_,size_,left_) =
+  if left_>0 && base_<md_task_dim(left_)-1+md_task_dim(size_) { md_task_dim(left_)-1 }
+  else { max(0,md_task_dim(indent_)-md_task_dim(size_)-md_task_gap(base_,size_,left_)) }
+
+# Return tenths of a 64th so centering the inner glyph precedes snapping.
+fn md_task_top(size_,top_) =
+  if top_>0 { 10*(md_task_dim(top_)-1) } else { max(0,7168-5*md_task_dim(size_)) }
+
+# The active mark rounds to the nearest whole point of the same parity
+# as the rounded box. At a tie Rune selects the smaller positive side.
+fn md_task_want(size_,mark_) = md_task_dim(size_)*(if mark_==0 { 8 } else { 11 })
+fn md_task_near(want_) = max(1,(min(720896,max(0,want_))+640)/1280)
+fn md_task_parity(size_,want_,near_) =
+  if (md_task_dim(size_)+32)/64%2==near_%2 { near_ }
+  else { if want_>md_task_dim(near_)*1280 { md_task_dim(near_)+1 } else { max(1,md_task_dim(near_)-1) } }
+fn md_task_side(size_,mark_) =
+  md_task_parity(size_,md_task_want(size_,mark_),md_task_near(md_task_want(size_,mark_)))

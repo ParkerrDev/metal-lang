@@ -61,6 +61,26 @@ with your own stream driver. Load each face once in the order shown by
 the first `count` entries of `font_clusters` before measuring again.
 Bound the length before copying or calling.
 
+## Tabular figures
+
+For a task that switches between prose and table text, load each face
+with `font_features(6)`, `font_plan(6,1)` and `font_features(7)`. The
+extra plan holds the default Latin substitutions plus OpenType `tnum`.
+It uses the font's own substitution coverage, including punctuation
+where provided. A face without the feature retains its default lookups.
+
+Set `font_tabular` to 1 for a table run and 0 for proportional text
+before calling `font_measure` or `unicode_measure`. Include this choice
+in any run cache key. The standard stream driver stays proportional.
+The additional eight plans reserve 128 lookup slots and eight counts.
+
+Run `python3 -B -m rune.font.test_figures` for 1,296 runs on each target
+with and without optimization. The digest covers full widths, UTF-8
+cluster ends, glyph IDs and binary32 advances from Rune 6310d14246e7.
+The optional oracle reads one string per line and returns the run and
+shaped lists for weights 400, 500 and 670, proportional then tabular,
+using Rune's embedded Inter faces at 14 points.
+
 ## Coverage and limits
 
 * The reader uses head, maxp, hhea, hmtx, OS/2 and Unicode cmap formats

@@ -1,0 +1,13 @@
+  buf hl_table[1318308];
+  buf hl_mem[2097152];
+  buf hl_zero[65536];
+  buf hl_lanes[32];
+  words hl_globals:u64[124];
+  words hl_lo:u64[8192];
+  words hl_hi:u64[8192];
+  words hl_return[512];
+  words hl_caller[512];
+  var hl_pages;
+  var hl_pc;
+  var hl_base;
+  var hl_depth;

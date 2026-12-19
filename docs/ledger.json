@@ -33805,7 +33805,7 @@
     "task": {
       "label": "Task and I/O rules",
       "path": "docs/tasks.md",
-      "sha256": "700fa2ef597e49fad89f4a47dd2374058b67fa65e69d66aa4310d598a773c000"
+      "sha256": "f3c2e99c293f8229fa7fcad275d58b64bd95a707c5167318d7bf9e8feae64bae"
     },
     "network": {
       "label": "Transfer client limits",
@@ -33820,7 +33820,7 @@
     "verification": {
       "label": "Verification scope",
       "path": "docs/verification.md",
-      "sha256": "d799835cb2b03989e36123259a371cad01bbef1732107cf804766ef7d0e43707"
+      "sha256": "6f30c1a2ff3aad5103e289445fa3b8e05fdd480b8a3c26a4ea7e6cd8dce0e468"
     },
     "fixture": {
       "label": "CLI fixture generation",
@@ -34195,7 +34195,7 @@
     "namesTests": {
       "label": "Visibility, capacity and cross-target name checks",
       "path": "tests/names.py",
-      "sha256": "7fb828c677c529593ef96b856fb945a7c5ec9dd88404a7fca92799da6fc2775a"
+      "sha256": "ccd3386937734b2ade294786311caa43aa2bac24dce3d92d519116db62bda251"
     },
     "namesAsm": {
       "label": "Scope and lexer test harness",
@@ -38600,7 +38600,7 @@
     "sliceHost": {
       "label": "x86-64 slice routines",
       "path": "native/task/runtime.s",
-      "sha256": "16f4c2f18749ca37759edb7e361ea8a362e8dc74b77386d5643b48e6fd1aab36"
+      "sha256": "e4b7d00a2fe3081855cda93d7c2c99dffabb944ce0d4fc3452afb1dc8f74a616"
     },
     "armBlocks": {
       "label": "AArch64 template and symbol checks",
@@ -38610,7 +38610,7 @@
     "sliceArm": {
       "label": "AArch64 slice routines",
       "path": "native/task/arm.s",
-      "sha256": "f6d1f07ac1258f7b600364687b149a2e05409795dde8bab80a343d586fe04eea"
+      "sha256": "3e071f01aa7b24bae2334bbc58215b77ae572b60f1262b9d875143206c10dc2c"
     },
     "microFold": {
       "label": "Earlier CPU operation receipts",
@@ -39925,7 +39925,7 @@
     "scanRun": {
       "label": "Native x86-64 task helpers",
       "path": "native/task/runtime.s",
-      "sha256": "16f4c2f18749ca37759edb7e361ea8a362e8dc74b77386d5643b48e6fd1aab36"
+      "sha256": "e4b7d00a2fe3081855cda93d7c2c99dffabb944ce0d4fc3452afb1dc8f74a616"
     },
     "scanArm": {
       "label": "Native AArch64 task helpers",
@@ -40160,17 +40160,17 @@
     "profileModel": {
       "label": "Optimization rules",
       "path": "proofs/Optimized.lean",
-      "sha256": "c577b8073d75cf9f412084c140b471b71793297944a17176cb6831f7072ef153"
+      "sha256": "07bb67c529285f8b494e78e6f40e578fd4947ee856523b12cb4fbc356ce73409"
     },
     "profileTests": {
       "label": "Profile differential checks",
       "path": "tests/optimized.py",
-      "sha256": "c3c29725230984b6475b25d17adb9dfe4f40468856f1645d5d40f5caf348851a"
+      "sha256": "c8216b074418f6f526b39964c46edeb1a8fbc5e38f01b42b915a8868f21993f8"
     },
     "profileBackend": {
       "label": "Optimized task backend",
       "path": "src/task_opt.s",
-      "sha256": "bdf543fd7ce678875bf37658852850104dd1fd82135f6c4c96a18a5ec7c07fe8"
+      "sha256": "4b1c90bfc98318e194c48aba93a8e03bce3a32924655045a679c2e02154c4ec0"
     },
     "profileRun": {
       "label": "Task cases for both profiles",
@@ -40285,7 +40285,7 @@
     "power": {
       "label": "Division by constant powers of two",
       "path": "src/task_power.s",
-      "sha256": "55f148912d09585382be3782e35caf017a0fa6cbceca29a18ac6b074f252276f"
+      "sha256": "6801721b126d2203a9c703e25dfc3832ee3e10ab1db51c53b8cbe5a67a902b77"
     },
     "divisionRun": {
       "label": "104 public division cases per target",
@@ -40365,22 +40365,22 @@
     "codecABI": {
       "label": "Native decoder buffer layouts and bounds",
       "path": "native/task/codecs.md",
-      "sha256": "a68ca2732394f0f276ffc4b8214de76f1f9d5e8f7d7358d1b77e7d9c04f1f320"
+      "sha256": "603251d1622cb98bbf46b268fa4fda83555bd0a245d1c6964168862daf092ed2"
     },
     "codecX86": {
-      "label": "Checked x86-64 decoding and XXH64",
+      "label": "Checked x86-64 decoding, XXH64 and BLAKE3",
       "path": "native/task/codecs-x86_64.s",
-      "sha256": "57d9db6efee195e5cf75ec8fcd3b8ac46988cbd9be76892e373dbfd07066f123"
+      "sha256": "94b752a5e4aea980587c5f8b5071553bf2076b26de398d8a29c5eeac2f6ed537"
     },
     "codecArm": {
-      "label": "Checked AArch64 decoding and XXH64",
+      "label": "Checked AArch64 decoding, XXH64 and BLAKE3",
       "path": "native/task/codecs-aarch64.s",
-      "sha256": "d44baaf22d42030e385e8b8ca4f26605e4269c755146f2bbb836346ab98215f1"
+      "sha256": "304d51aa252a832191fe65ba63b99c47b15e9662eb0de650b7142e883da87185"
     },
     "codecOps": {
-      "label": "Direct byte decoder operation tests",
+      "label": "Direct byte decoder and hash operation tests",
       "path": "tests/codec_ops.py",
-      "sha256": "fe659b63a9bc931cbcb3c54988ead1447502f6d957be007d833b5be707349aaa"
+      "sha256": "2ea97433b42074d748e3c27316b919813e80b297e22c5d23f2627791e8376988"
     },
     "bloodCodec": {
       "label": "Six native Zstandard searches and 768 launches",

@@ -1,0 +1,268 @@
+  # Separators permit a single line ending between link components.
+  proc md_link_separator(p_,e) {
+    var p=p_;
+    var newline=0;
+    while p<e {
+      let c=ar[p];
+      if c==10 || c==13 {
+        if newline==1 { return p; }
+        newline=1;
+        if c==13 && p+1<e && ar[p+1]==10 { p=p+1; }
+      } else {
+        if c!=32 && c!=9 && c!=11 && c!=12 { return p; }
+      }
+      p=p+1;
+    }
+    return p;
+  }
+
+  proc md_destination(p_,e) {
+    var p=p_;
+    if p<e && ar[p]==60 {
+      p=p+1;
+      while p<e && md_link_budget>0 {
+        md_link_budget=md_link_budget-1;
+        let c=ar[p];
+        if c==62 { return p+1; }
+        if c==60 || c==10 || c==13 { return -1; }
+        p=p+1+md_escape(p,e);
+      }
+      return -1;
+    }
+    var depth=0;
+    while p<e && md_link_budget>0 {
+      md_link_budget=md_link_budget-1;
+      let c=ar[p];
+      if c<=32 || (c==41 && depth==0) {
+        if depth!=0 { return -1; }
+        return p;
+      }
+      if c==40 {
+        if depth>32 { return -1; }
+        depth=depth+1;
+      }
+      if c==41 { depth=depth-1; }
+      p=p+1+md_escape(p,e);
+    }
+    if p==e && depth==0 { return p; }
+    return -1;
+  }
+
+  proc md_title(p_,e) {
+    let quote=ar[p_];
+    var end=quote;
+    if quote==40 { end=41; }
+    if quote!=40 && quote!=34 && quote!=39 { return -1; }
+    var p=p_+1;
+    while p<e && md_link_budget>0 {
+      md_link_budget=md_link_budget-1;
+      if ar[p]==end { return p+1; }
+      if ar[p]==quote { return -1; }
+      p=p+1+md_escape(p,e);
+    }
+    return -1;
+  }
+
+  # Decode a destination separately from the displayed label. Quoted
+  # punctuation consumes its escape exactly once, including escaped '&'.
+  proc md_target(first,p_,e) {
+    var p=p_;
+    while p<e {
+      var consumed_=0;
+      if ar[first]!=60 {
+        if ar[p]==38 {
+          consumed_=md_entity(p,e);
+        }
+        if consumed_==0 { p=p+md_escape(p,e); }
+      }
+      if consumed_>0 {
+        copybytes(md_urls,md_url_end,md_expansion,0,md_expansion_n);
+        md_url_end=md_url_end+md_expansion_n;
+        p=p+consumed_;
+      }
+      else {
+        md_urls[md_url_end]=ar[p];
+        md_url_end=md_url_end+1;
+        p=p+1;
+      }
+    }
+    return md_url_end;
+  }
+
+  # The title follows the URL in the same arena. Only inline titles
+  # preserve CRLF. Both forms drop continuation indentation.
+  proc md_title_bytes(first,start,e,definition) {
+    var p=start;
+    while p<e {
+      let line=p;
+      while p<e && ar[p]!=10 && ar[p]!=13 { p=p+1; }
+      md_url_end=md_target(first,line,p);
+      if p<e {
+        if ar[p]==13 && p+1<e && ar[p+1]==10 {
+          if definition==0 {
+            md_urls[md_url_end]=13;
+            md_url_end=md_url_end+1;
+          }
+          p=p+1;
+        }
+        md_urls[md_url_end]=10;
+        md_url_end=md_url_end+1;
+        p=p+1;
+        while p<e && (ar[p]==32 || ar[p]==9) { p=p+1; }
+      }
+    }
+    return md_url_end;
+  }
+
+  proc md_record_link(first,last,url,limit,stop) {
+    let i=md_link_count;
+    md_links[i].start=first;
+    md_links[i].close=last;
+    md_links[i].url=md_url_end;
+    md_links[i].limit=md_target(first,url,limit);
+    md_links[i].title_end=md_url_end;
+    md_links[i].stop=stop;
+    md_link_count=i+1;
+    return stop;
+  }
+
+  proc md_written(first,last,e) {
+    if last+1>=e || ar[last+1]!=40 { return -1; }
+    var url=md_link_separator(last+2,e);
+    var limit=md_destination(url,e);
+    if limit<0 { return -1; }
+    var q=md_link_separator(limit,e);
+    let title=q+1;
+    var until=title;
+    if q<e && ar[q]!=41 {
+      let after=md_title(q,e);
+      if after<0 { return -1; }
+      until=after-1;
+      q=md_link_separator(after,e);
+    }
+    if q>=e || ar[q]!=41 { return -1; }
+    if ar[url]==60 { url=url+1; limit=limit-1; }
+    let i=md_link_count;
+    let stop=md_record_link(first,last,url,limit,q+1);
+    if until>title { md_links[i].title_end=md_title_bytes(first,title,until,0); }
+    return stop;
+  }
+
+  proc md_email(first,e) {
+    var p=first+1;
+    while p<e && md_email_char(ar[p])==1 { p=p+1; }
+    if p==first+1 || p>=e || ar[p]!=64 { return -1; }
+    while p<e {
+      p=p+1;
+      let label=p;
+      if p>=e || md_alnum(ar[p])==0 { return -1; }
+      while p<e && (md_alnum(ar[p])==1 || ar[p]==45) { p=p+1; }
+      if p-label>63 || ar[p-1]==45 || p>=e { return -1; }
+      if ar[p]==62 { return md_record_link(first,p,first+1,p,p+1); }
+      if ar[p]!=46 { return -1; }
+    }
+    return -1;
+  }
+
+  proc md_uri(first,e) {
+    if first+3>=e || md_alpha(ar[first+1])==0 { return -1; }
+    var p=first+2;
+    while p<e && ar[p]!=58 {
+      let c=ar[p];
+      if p-first>32 || (md_alpha(c)==0 && (c<48 || c>57) && c!=43 && c!=45 && c!=46) { return -1; }
+      p=p+1;
+    }
+    if p-first<3 || p-first>33 { return -1; }
+    p=p+1;
+    while p<e {
+      if ar[p]==62 { return md_record_link(first,p,first+1,p,p+1); }
+      if ar[p]<=32 || ar[p]==60 { return -1; }
+      p=p+1;
+    }
+    return -1;
+  }
+
+  # Decode the destination with the same rules as a link, then move its
+  # record out of the clickable ranges. Nested labels close inside out.
+  proc md_image(s, first) {
+    md_link_count = md_link_count-1;
+    let k = md_link_count;
+    let i = md_image_count;
+    let last = md_links[k].close;
+    md_images[i].start = first;
+    md_images[i].close = last;
+    md_images[i].stop = md_links[k].stop;
+    md_images[i].url = md_links[k].url;
+    md_images[i].limit = md_links[k].limit;
+    md_images[i].title_end = md_links[k].title_end;
+    md_images[i].lift = 0;
+    md_image_at[first-s] = i+1;
+    md_image_at[last-s] = 0-i-1;
+    md_style[first-s] = 11;
+    md_style[first+1-s] = 13;
+    md_style[last-s] = 12;
+    var p = last+1;
+    while p < md_images[i].stop { md_style[p-s] = 13; p = p+1; }
+    md_image_count = i+1;
+    return 0;
+  }
+
+  # A successful link prevents any enclosing bracket from also becoming
+  # a link. Bound speculative scans of unterminated destinations and titles.
+  proc md_index_links(s,e) {
+    var guard = 0;
+    while guard < len(md_html_miss) { md_html_miss[guard] = 0; guard = guard+1; }
+    md_link_count=0;
+    md_image_count=0;
+    var last_link=-1;
+    md_url_end=md_ref_bytes;
+    md_link_budget=64*(e-s);
+    var depth=0;
+    var p=s;
+    while p<e {
+      let c=ar[p];
+      var stop=-1;
+      if c==96 {
+        let width=md_run(p,e,96);
+        let shut=md_closer(s,p,e);
+        stop=p+width;
+        if shut<e { stop=shut+width; }
+      }
+      if c==33 && p+1<e && ar[p+1]==91 {
+        md_brackets[depth]=0-p-1;
+        depth=depth+1;
+        stop=p+2;
+      }
+      if c==91 {
+        md_brackets[depth]=p;
+        depth=depth+1;
+      }
+      if c==93 && depth>0 {
+        depth=depth-1;
+        let opener=md_brackets[depth];
+        var first=opener;
+        if opener<0 { first=0-opener; }
+        if opener<0 || first>last_link {
+          stop=md_written(first,p,e);
+          if stop<0 && md_ref_count>0 { stop=md_reference(first,p,e,opener); }
+          if stop>=0 {
+            if opener<0 { md_image(s,first-1); }
+            else { last_link=p; }
+          }
+        }
+      }
+      if c==60 {
+        stop=md_uri(p,e);
+        if stop<0 { stop=md_email(p,e); }
+        if stop>=0 { last_link=p; }
+        else {
+          stop=md_inline_html(p,e);
+          var mark=p;
+          while mark<stop { md_style[mark-s]=10; mark=mark+1; }
+        }
+      }
+      if stop>=0 { p=stop; }
+      else { p=p+1+md_escape(p,e); }
+    }
+    return 0;
+  }

@@ -2,6 +2,28 @@
 
 [Paint](paint.kn) checks rounded rectangle containment and blends a single premultiplied channel. [Triangle](triangle.kn) computes hard-edge coverage at a pixel center. The [panel](panel.kn) takes its triangles from a Metal solid.
 
+## Fade masks
+
+[edge.kn](edge.kn) shares the binary16 decoder, hard edges, linear ramps,
+smoothstep and shifted origins between the renderer and the desktop
+artwork task. [edge_stops.kn](edge_stops.kn) also handles three interior
+stops from Rune's two packed 24-bit uniforms for callers with stop data.
+The desktop artwork task uses the device pixel width and returns a row
+of 8-bit coverage values. The scene renderer applies the same rule to all four edges.
+
+For native scenes, set `fade_stops` to two packed integers and add 131072
+to each fade width that should use the curve. Each stop is a position and
+an alpha quantized in units of 1/200. In little-endian byte order the low
+word holds `x1, a1, x2` and the high word holds `a2, x3, a3`. Positions
+and alphas run from 0 through 200. The endpoints are (0, 0) and (1, 1).
+The encoder supplies two zero words for a tagged edge without a frame curve.
+
+A kind 8 layer with `params[3] = 9` stores a local pair in `fill[0:2]`.
+Only its composite uses these words. Child draws and following siblings
+use the frame curve unless they carry a layer override of their own.
+[Regression scenes](stop_cases.py) compare the resolved alpha bytes with
+[Rune's shader](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-paint/shaders/clip.wgsl#L127-L201).
+
 ## Desktop executables
 
 [Download a renderer](https://parkerrdev.github.io/metal-lang/#paint) and open README.txt in the extracted folder. Each ZIP includes the command-line program, its Metal source and five scenes. The [SHA-256 list](../../docs/downloads/paint/SHA256SUMS) detects download errors. These builds have no publisher signature.
@@ -33,7 +55,7 @@ Build with `--compact` to reduce the space reserved for frames, layers and filte
 | Glyph or image atlas side | 2,048 | 512 |
 | Records | 65,536 | 4,096 |
 | Live layer and scratch pixels | 1,048,576 | 262,144 |
-| Maximum input bytes | 34,603,056 | 2,162,736 |
+| Maximum input bytes | 34,603,064 | 2,162,744 |
 | Linux task mapping request in bytes | 195,531,856 | 15,832,144 |
 
 The [allocation study](../../docs/paint-capacity.json) measures one guest `mmap` request with QEMU user mode on x86-64 and ARM64. The compact task requested 91.9% less address space. This measures the requested mapping before page rounding. Resident memory, other host buffers and peak system memory remain unmeasured. The [replay](measure_capacity.py) also checks the five demo hashes with native x86-64 and emulated ARM64 Linux. The [boundary tests](test_compact.py) exercise maximum packets, out-of-range dimensions, record counts and the shared layer pool. The [Lean model](../../proofs/PaintCapacity.lean) proves integer buffer bounds for the two profiles under the stated dimension, span and allocation assumptions.
@@ -79,12 +101,12 @@ For [Rune CPU scenes](https://github.com/anomalyco/rune/tree/6310d14246e7dc3955f
 
 | Bytes | Meaning |
 | --- | --- |
-| 0 to 3 | ASCII `KRS1` or `KRS2` for CPU reference clips, or `KRI1` for device clips. Filtered layers use `KRS3` or `KRI2` respectively. Images use `KRS4` or `KRI3`. Backdrops use `KRS5` or `KRI4`. [Several pages](pages.md) use `KRS6` or `KRI5` |
+| 0 to 3 | ASCII `KRS1` or `KRS2` for CPU reference clips, or `KRI1` for device clips. Filtered layers use `KRS3` or `KRI2` respectively. Images use `KRS4` or `KRI3`. Backdrops use `KRS5` or `KRI4`. [Several pages](pages.md) use `KRS6` or `KRI5`. Stop tables use `KRI6` or paged `KRI7` |
 | 4 to 23 | Five unsigned 32-bit integers giving width, height, record count, atlas width and atlas height |
 | 24 to 39 | Four binary32 values giving premultiplied linear RGBA for the clear color |
-| From 40 | One byte per glyph texel in row order, [RGBA page](#rgba-images) dimensions and data for image or backdrop tags, then the declared number of 128-byte records with optional 80-byte backdrop matrices |
+| From 40 | One byte per glyph texel in row order, optional stop words, [RGBA page](#rgba-images) dimensions and data for image or backdrop tags, then the declared number of 128-byte records with optional 80-byte backdrop matrices |
 
-Atlas dimensions are 1 through 2,048 on each axis. A single zero byte represents an unused one-pixel atlas. Rectangles, colors, parameters, UV fields and clips keep Rune's [instance layout](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-paint/src/instance.rs#L283-L301). The last 16 bytes hold four binary16 fade widths, four offset bytes and a packed clip radius word. The CPU convention divides offsets by 255. The device convention multiplies by a binary32 reciprocal of 127 and reserves each high bit for stop tables. The renderer rejects those flags. The original untagged triangle protocol below still requires zero in all 16 bytes.
+Atlas dimensions are 1 through 2,048 on each axis. A single zero byte represents an unused one-pixel atlas. Rectangles, colors, parameters, UV fields and clips keep Rune's [instance layout](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-paint/src/instance.rs#L283-L301). The last 16 bytes hold four binary16 fade widths, four offset bytes and a packed clip radius word. The CPU convention divides offsets by 255. The device convention multiplies by a binary32 reciprocal of 127 and reserves each high bit for stop tables. Only `KRI6` and `KRI7` accept these flags. They insert two little-endian u32 stop words immediately after the glyph atlas. Each must be below 0xffffff to stay within 24 bits after shader rounding. The remaining payload follows `KRI4` or `KRI5` respectively. With no image, `KRI6` uses two zero dimensions. The original untagged triangle protocol below still requires zero in all 16 bytes.
 
 | Kind | Metal implementation |
 | --- | --- |
@@ -256,7 +278,7 @@ The [capture](capture_scenes.py) checks every frame against the BLAKE3 digest pr
 
 The [separate generated comparison](compare_scenes.py) uses Rune's own `--seed` and `--save`. Both targets matched seeds 0 through 255, a total of 1,048,576 pixels per target. The generator exercises kinds 0 through 4. With `--layers`, the harness wraps those same inputs in one to three layers and invokes Rune again. Both targets matched all 256 new full-frame digests across 171 rotations, 171 affine transforms and 169 perspective transforms. These checks measure agreement on fixed inputs, without timing or scoring the languages.
 
-[Lean](../../proofs/Scene.lean) checks packet and atlas address ranges, work buffers, strip progress, signed layer origins, isolation between live allocations, four guarded bilinear reads and arithmetic bounds for clipping and borders. The models assume validated dimensions and exact arithmetic for the normalized products. They leave the correspondence to binary32 instructions, the full compositor and system calls open. The [distance](distance.kn), [shadow](shadow.kn), [power](power.kn) and [trigonometric](trig.kn) routines adapt the relevant numerical paths from Rust libm 0.2.16. Each file retains its source notice.
+[Lean](../../proofs/Scene.lean) checks packet and atlas address ranges, work buffers, strip progress, signed layer origins, isolation between live allocations, four guarded bilinear reads and arithmetic bounds for clipping and borders. The models assume validated dimensions and exact arithmetic for the normalized products. They leave the correspondence to binary32 instructions, the full compositor and system calls open. The [distance](distance.kn), [shadow integral](shadow_integral.kn), [power](power.kn) and [trigonometric](trig.kn) routines adapt the relevant numerical paths from Rust libm 0.2.16. Each file retains its source notice.
 
 ## Render a frame
 
@@ -355,3 +377,17 @@ cmp rune/paint/triangles.json build/triangles.json
 ```
 
 At this revision, `cargo +1.99.1 test --locked -p rune-ref --lib` passed 14 of 15 tests on Linux x86-64, including all seven shader tests. The [blurred-layer attribution test](https://github.com/anomalyco/rune/blob/6310d14246e7dc3955f74990ef5604388c18e086/crates/rune-ref/src/blame_tests.rs#L291-L298) also failed in isolation. `Scene::blame_pixel` marked (10, 10) as affected by a distant blurred layer. The triangle scenes contain no layers. The hard-edge fixtures use `Frame::blame` after rendering.
+
+## Opaque CPU window target
+
+[bgra.kn](bgra.kn) writes premultiplied artwork, straight-alpha masks
+and rounded rectangles into an opaque, little-endian BGRA byte buffer.
+Use a positive `px_width` and `px_height` whose product fits one quarter
+of `len(px_data)`. The caller provides integer `lesser` and `greater`,
+a word array `px_clip` with four words per clip including the root, and
+`px_depth`. Start each frame with `px_clear(rgb)`. Clip bounds are
+half-open pixels. Call `px_mix` only for pixels inside the active clip.
+`px_box` takes coordinates, radius and stroke width in 256ths of a pixel,
+then a packed RGBA color. Zero stroke width fills the shape. Its 4 by 4
+coverage grid approximates edge coverage. This path does not implement
+the scene renderer's linear-light effects.

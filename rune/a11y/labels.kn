@@ -1,0 +1,158 @@
+  # Slot zero denotes absence. A nonzero slot has a nonempty, immutable label.
+  proc al_reset() {
+    ann_reset();
+    al_count[0]=0; al_count[1]=0; al_how=0;
+    var i_=0;
+    while i_<82 { al_end[i_]=0; i_=i_+1; }
+    return 0;
+  }
+
+  # Length of a Rust whitespace scalar, or zero. The caller validates UTF-8 first.
+  proc al_space(i_,n_) {
+    let a_=al_input[i_];
+    if a_==32 || (a_>=9 && a_<=13) { return 1; }
+    if i_+1>=n_ { return 0; }
+    let b_=al_input[i_+1];
+    if a_==194 && (b_==133 || b_==160) { return 2; }
+    if i_+2>=n_ { return 0; }
+    let c_=al_input[i_+2];
+    if a_==225 && b_==154 && c_==128 { return 3; }
+    if a_==226 && b_==128 && ((c_>=128 && c_<=138) || c_==168 || c_==169 || c_==175) { return 3; }
+    if a_==226 && b_==129 && c_==159 { return 3; }
+    if a_==227 && b_==128 && c_==128 { return 3; }
+    return 0;
+  }
+
+  proc al_mark(i_) {
+    if al_input[i_]==226 && al_input[i_+1]==128 && al_input[i_+2]==139 { return 1; }
+    return 0;
+  }
+
+  # Remove every zero width space, then trim outside whitespace.
+  proc al_clean(n_) {
+    if n_<0 || n_>len(al_input) || utf8(al_input,0,n_)!=n_ { return -1; }
+    var i_=0; var out_=0; var last_=0;
+    while i_<n_ {
+      let k_=al_space(i_,n_);
+      if i_+3<=n_ && al_mark(i_)==1 {
+        i_=i_+3;
+      } else {
+        if k_>0 {
+          if out_>0 { copybytes(al_output,out_,al_input,i_,k_); out_=out_+k_; }
+          i_=i_+k_;
+        } else {
+          al_output[out_]=al_input[i_]; i_=i_+1; out_=out_+1; last_=out_;
+        }
+      }
+    }
+    return last_;
+  }
+
+  # Unlike cleaning, stripping the repeated suffix preserves interior markers.
+  proc al_strip(n_) {
+    if n_<0 || n_>len(al_input) || utf8(al_input,0,n_)!=n_ { return -1; }
+    var end_=n_;
+    while end_>=3 && al_mark(end_-3)==1 { end_=end_-3; }
+    copybytes(al_output,0,al_input,0,end_);
+    return end_;
+  }
+
+  proc al_append(tx_,how_,n_) {
+    if al_count[0]+al_count[1]>=64 { return -1; }
+    var id_=1;
+    while id_<=81 && al_end[id_]!=0 { id_=id_+1; }
+    if id_>81 { return -1; }
+    copybytes(al_text,(id_-1)*4096,al_input,0,n_);
+    al_end[id_]=n_; al_priority[id_]=how_;
+    al_rows[tx_*64+al_count[tx_]]=id_;
+    al_count[tx_]=al_count[tx_]+1;
+    return 1;
+  }
+
+  # Return zero for Off or blank, one on append and -1 for invalid data or no room.
+  proc al_add(tx_,how_,n_) {
+    if tx_<0 || tx_>1 || how_<0 || how_>2 { return -1; }
+    if how_==0 { return 0; }
+    if n_<0 || n_>4096 || utf8(al_input,0,n_)!=n_ { return -1; }
+    var i_=0;
+    while i_<n_ {
+      let k_=al_space(i_,n_);
+      if k_==0 { return al_append(tx_,how_,n_); }
+      i_=i_+k_;
+    }
+    return 0;
+  }
+
+  proc al_merge() {
+    var i_=0;
+    while i_<al_count[1] {
+      al_rows[al_count[0]+i_]=al_rows[64+i_];
+      i_=i_+1;
+    }
+    al_count[0]=al_count[0]+al_count[1]; al_count[1]=0;
+    return 0;
+  }
+
+  proc al_label(id_) {
+    al_how=0;
+    if id_==0 { return 0; }
+    if id_<1 || id_>81 || al_end[id_]==0 { return -1; }
+    al_how=al_priority[id_];
+    copybytes(al_output,0,al_text,(id_-1)*4096,al_end[id_]);
+    return al_end[id_];
+  }
+
+  proc al_request(tx_,i_) {
+    al_how=0;
+    if tx_<0 || tx_>1 || i_<0 { return -1; }
+    if i_>=al_count[tx_] { return 0; }
+    return al_label(al_rows[tx_*64+i_]);
+  }
+
+  proc al_last(tx_) {
+    al_how=0;
+    if tx_<0 || tx_>1 { return -1; }
+    if al_count[tx_]==0 { return 0; }
+    return al_request(tx_,al_count[tx_]-1);
+  }
+
+  proc al_live(id_) {
+    if ann_current==id_ { return 1; }
+    var lane_=0;
+    while lane_<2 {
+      var i_=0;
+      while i_<ann_size[lane_] {
+        if ann_ids[8*lane_+i_]==id_ { return 1; }
+        i_=i_+1;
+      }
+      lane_=lane_+1;
+    }
+    return 0;
+  }
+
+  # Merge first. Reuse IDs only once neither the current nor any queued
+  # announcement points to them. Handles never leave the adapter.
+  proc al_commit(active_,now_) {
+    if active_<0 || active_>1 || now_<0 { return -1; }
+    al_merge();
+    var i_=0;
+    while i_<al_count[0] {
+      let id_=al_rows[i_];
+      if ann_say(id_,al_priority[id_],active_,now_)!=1 { return -1; }
+      i_=i_+1;
+    }
+    al_count[0]=0;
+    i_=1;
+    while i_<=81 {
+      if al_end[i_]>0 && al_live(i_)==0 { al_end[i_]=0; }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc al_words() {
+    let n_=al_label(ann_current);
+    if n_<=0 || ann_marker()==0 { return n_; }
+    al_output[n_]=226; al_output[n_+1]=128; al_output[n_+2]=139;
+    return n_+3;
+  }

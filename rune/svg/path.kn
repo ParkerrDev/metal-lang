@@ -1,0 +1,120 @@
+  proc svg_begin(start_, end_) {
+    if start_ < 0 || start_ > end_ || end_ > len(svg_data) { fail("invalid SVG path range"); }
+    sv_pos = start_;
+    sv_end = end_;
+    sv_cmd = 0;
+    sv_rel = 0;
+    sv_curve = 0;
+    sv_x = f32(0);
+    sv_y = f32(0);
+    return sv_ws();
+  }
+
+  proc sv_arity(c) {
+    if c == 90 { return 0; }
+    if c == 72 || c == 86 { return 1; }
+    if c == 77 || c == 76 || c == 84 { return 2; }
+    if c == 81 || c == 83 { return 4; }
+    if c == 67 { return 6; }
+    if c == 65 { return 7; }
+    return -1;
+  }
+
+  proc sv_command() {
+    let c = sv_peek();
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) {
+      if sv_cmd == 0 && c != 77 && c != 109 { return -1; }
+      sv_cmd = c;
+      sv_rel = 0;
+      if c >= 97 { sv_cmd = c - 32; sv_rel = 1; }
+      sv_pos = sv_pos + 1;
+      sv_ws();
+    } else {
+      if sv_cmd == 0 || sv_cmd == 90 { return -1; }
+      if sv_digit() == 0 && c != 46 && c != 45 && c != 43 { return -1; }
+    }
+    let n = sv_arity(sv_cmd);
+    if n < 0 { return -1; }
+    var i = 0;
+    while i < n {
+      var flag_ = 0;
+      if sv_cmd == 65 && (i == 3 || i == 4) { flag_ = 1; }
+      if sv_read(flag_) < 0 { return -1; }
+      svg_args[i] = sv_number;
+      i = i + 1;
+    }
+    sv_sep();
+    return n;
+  }
+
+  # Normalize shorthand. Return -2 for a coincident nonzero arc.
+  proc sv_absolute(n) {
+    var dx = f32(0);
+    var dy = f32(0);
+    if sv_rel == 1 { dx = sv_x; dy = sv_y; }
+    var c = sv_cmd;
+    let prior = sv_curve;
+    sv_curve = 0;
+    if c == 90 { sv_x = sv_first_x; sv_y = sv_first_y; return c; }
+    var last_ = n - 2;
+    if n == 1 {
+      if c == 72 {
+        svg_args[0] = svg_args[0] + dx;
+        svg_args[1] = sv_y;
+      } else {
+        svg_args[1] = svg_args[0] + dy;
+        svg_args[0] = sv_x;
+      }
+      last_ = 0;
+      c = 76;
+    } else {
+      var i = 0;
+      if c == 65 { i = 5; }
+      while i < n {
+        svg_args[i] = svg_args[i] + dx;
+        svg_args[i + 1] = svg_args[i + 1] + dy;
+        i = i + 2;
+      }
+    }
+    if c == 83 || c == 84 {
+      if c == 83 { c = 67; } else { c = 81; }
+      var j = n;
+      while j > 0 { j = j - 1; svg_args[j + 2] = svg_args[j]; }
+      last_ = n;
+      svg_args[0] = sv_x;
+      svg_args[1] = sv_y;
+      if prior == c {
+        svg_args[0] = f32(2) * sv_x - sv_cx;
+        svg_args[1] = f32(2) * sv_y - sv_cy;
+      }
+    }
+    if c == 67 || c == 81 {
+      sv_curve = c;
+      sv_cx = svg_args[last_ - 2];
+      sv_cy = svg_args[last_ - 1];
+    }
+    if c == 65 {
+      if svg_args[0] == f32(0) || svg_args[1] == f32(0) {
+        svg_args[0] = svg_args[5];
+        svg_args[1] = svg_args[6];
+        c = 76;
+      } else {
+        if svg_args[5] == sv_x && svg_args[6] == sv_y { c = -2; }
+      }
+    }
+    sv_x = svg_args[last_];
+    sv_y = svg_args[last_ + 1];
+    if c == 77 { sv_first_x = sv_x; sv_first_y = sv_y; sv_cmd = 76; }
+    return c;
+  }
+
+  # Uppercase ASCII M, L, Q, C, A or Z. A failure retains prior events.
+  proc svg_next() {
+    while sv_pos < sv_end {
+      let n = sv_command();
+      if n < 0 { sv_pos = sv_end; return -1; }
+      let c = sv_absolute(n);
+      if c >= 0 { return c; }
+    }
+    return 0;
+  }

@@ -1,0 +1,68 @@
+  # Index the first pair at each source offset, even if its ID is empty.
+  # Input is a validated run of (u32 offset, u32 byte length, UTF-8 bytes).
+  proc md_id_index(p_,end_,clear_) {
+    var p=p_;
+    while p<end_ {
+      let at_=load32(ar,p);
+      if at_<len(md_id_offset) {
+        if clear_==1 { md_id_offset[at_]=0; }
+        else {
+          if md_id_offset[at_]==0 { md_id_offset[at_]=p+4; }
+        }
+      }
+      p=p+8+load32(ar,p+4);
+    }
+    return 0;
+  }
+
+  # Resolve identifiers by full byte equality. Hashes only choose a probe.
+  # Store a nonzero pointer so the first byte of ar is usable too.
+  proc md_id_claim(s_,size_) {
+    if size_==0 { return 0; }
+    var hash_=17;
+    var i_=0;
+    while i_<size_ {
+      hash_=(hash_*16777619+ar[s_+i_])%2147483647;
+      i_=i_+1;
+    }
+    var slot_=hash_%len(md_id_slot);
+    while md_id_slot[slot_]!=0 {
+      if md_id_length[slot_]==size_ && cmpbytes(ar,s_,ar,md_id_slot[slot_]-1,size_)==0 { return 0; }
+      slot_=(slot_+1)%len(md_id_slot);
+    }
+    if md_id_count>=len(md_id_touched) { fail("too many Markdown block keys"); }
+    md_id_touched[md_id_count]=slot_;
+    md_id_count=md_id_count+1;
+    md_id_slot[slot_]=s_+1;
+    md_id_length[slot_]=size_;
+    return 1;
+  }
+
+  # Reserve only IDs that actually bind. First rendered occurrence wins.
+  proc md_id_reserve(offset_) {
+    if offset_<0 || offset_>=len(md_id_offset) { return 0; }
+    let at_=md_id_offset[offset_];
+    if at_>0 && md_id_claim(at_+4,load32(ar,at_))==1 { return at_; }
+    return 0;
+  }
+
+  # Prefer the block ordinal. On collision resume the lowest-free scan.
+  # The caller supplies a distinct eight-byte output slot per block.
+  proc md_id_default(i_,dest_) {
+    ar[dest_]=98;
+    var end_=putnum(ar,dest_+1,i_);
+    while md_id_claim(dest_,end_-dest_)==0 {
+      end_=putnum(ar,dest_+1,md_id_next);
+      md_id_next=md_id_next+1;
+    }
+    return end_-dest_;
+  }
+
+  proc md_id_reset() {
+    while md_id_count>0 {
+      md_id_count=md_id_count-1;
+      md_id_slot[md_id_touched[md_id_count]]=0;
+    }
+    md_id_next=0;
+    return 0;
+  }

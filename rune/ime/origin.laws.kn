@@ -1,0 +1,13 @@
+law refused(n,a,b,budget,p,e) =
+  (main(n,a,b,budget,p,e) == -1) == (a < 0 || b < a || n < b || budget < b-a)
+
+law contains(n,a,b,budget,p,e) req 0 <= a <= b <= n && budget >= b-a =
+  0 <= main(n,a,b,budget,p,e) <= a && b-main(n,a,b,budget,p,e) <= budget
+
+law retain(n,a,b,budget,p,e) req 0 <= p <= a <= b <= e <= n && e-p <= budget &&
+  (p == 0 || a-p >= min(budget/8,(budget-(b-a))/4)) &&
+  (e == n || e-b >= min(budget/8,(budget-(b-a))/4)) =
+  main(n,a,b,budget,p,e) == p
+
+law recenter(n,a,b,budget) req 0 <= a <= b <= n && b-a <= budget < n =
+  main(n,a,b,budget,-1,-1) == max(0,a-(budget-(b-a))/2)

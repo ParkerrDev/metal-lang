@@ -1,0 +1,51 @@
+  # Wire IDs 1 display, 2 registry, 3 and 7 sync callbacks, 4 compositor,
+  # 5 shared memory, 6 shell, 8 surface, 9 xdg_surface, 10 toplevel.
+  buf wl_in[65536];
+  buf wl_out[4096];
+  buf wl_name[128];
+  words wl_socket[1];
+  words wl_ids[4];
+  var wl_text_id;
+  var wl_until;
+  var wl_formats;
+  var wl_width;
+  var wl_height;
+  var wl_serial;
+  # Starting at ID 12, allocate three pool, buffer and callback triples.
+  # States are free (0), live (1), or waiting for delete_id (2).
+  words wl_objects[29];
+  words wl_pools[3];
+  words wl_sources[4];
+  words wl_sizes[4];
+  buf wl_copies[524288];
+  var wl_owner;
+  words wl_tx_due[4];
+  words wl_tx_fd[4];
+  words wl_tx_pos[4];
+  words wl_tx_src[4];
+  words wl_tx_info[12];
+  var wl_frame;
+  var wl_pending_w;
+  var wl_pending_h;
+  var wl_seat;
+  var wl_mouse;
+  var wl_inside;
+  var wl_x;
+  var wl_y;
+  var wl_time;
+  var wl_value;
+  # Reserve two consecutive wire IDs after any already allocated frames.
+  var wl_next_id;
+  var wl_manager_id;
+  var wl_device_id;
+  var wl_clip_enabled;
+  var wl_manager;
+  var wl_offer;
+  var wl_offer_type;
+  var wl_selection;
+  var wl_selection_type;
+  var wl_drag;
+  words wl_pipe[2];
+  var wl_clip_due;
+  var wl_clip_size;
+  buf wl_clip_data[131073];

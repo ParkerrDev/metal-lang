@@ -5,6 +5,7 @@ import json
 import struct
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,6 +19,7 @@ from rune.paint.demo import scene as mark
 from rune.paint.scene import HEADER, RECORD, pack
 from rune.paint.scenes import ZERO, _paint, _scene, scenes, strips
 from rune.paint.test_coverage import execute
+from rune.paint.stop_cases import stop_checks, invalid_stops
 
 
 def damaged(data, at, fmt, value):
@@ -236,9 +238,10 @@ def test_scenes():
                     native += 1
             execute(cmd, arena_case(corpus, 1024), b"\xff" * 4, "full layer arena")
             work_boundary(cmd)
+            stop_checks(cmd)
             offset_checks(cmd, corpus["square"])
             atlas_corner(cmd, corpus["square"])
-            for i, packet in enumerate(rejects(corpus)):
+            for i, packet in enumerate(chain(rejects(corpus), invalid_stops())):
                 execute(cmd, packet, b"", ("reject", i), 64)
             print(
                 f"{arch} {len(corpus)} CPU scenes, {native} native clip replays, {i + 1} invalid streams"

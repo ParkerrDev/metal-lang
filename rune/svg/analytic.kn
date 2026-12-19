@@ -1,0 +1,172 @@
+  # Straight-edge subset of rune-text/src/icon/aaa. See rune/LICENSE.
+  # Vertical positions use quarter pixels. Horizontal positions use 16.16.
+  proc aa_min(a,b) { if a<b { return a; } return b; }
+  proc aa_max(a,b) { if a>b { return a; } return b; }
+  proc aa_abs(v) { if v<0 { return -v; } return v; }
+
+  proc aa_ratio(a,b) {
+    if aa_abs(b)>=8 && aa_abs(b)<1024 && aa_abs(a)<4096 {
+      return sf_div(a*(4194304/b),64);
+    }
+    return a*65536/b;
+  }
+
+  proc aa_line(x,y,u,v) {
+    if y==v { return 0; }
+    let k=aa_count;
+    if k>=len(aa_top) { fail("too many analytic edges"); }
+    aa_count=k+1;
+    aa_top[k]=aa_min(y,v);
+    aa_end[k]=aa_max(y,v);
+    aa_dir[k]=1;
+    aa_x[k]=x;
+    if y>v { aa_dir[k]=-1; aa_x[k]=u; }
+    let dx=sf_div((u-x)*aa_dir[k],1024);
+    let dy=aa_abs(v-y)*16;
+    aa_step[k]=aa_ratio(dx,dy);
+    aa_inv[k]=2147483647;
+    if dx!=0 { aa_inv[k]=aa_abs(aa_ratio(dy,dx)); }
+    return 0;
+  }
+
+  proc aa_triangle(w,h) {
+    return (w/2048*(w/2048)*(h/2048)/256)%256;
+  }
+
+  # Alpha removed from one end of a trapezoid. Mirror the right edge
+  # into the left edge's coordinates. Pixel widths here are unsigned.
+  proc aa_cut(lo,hi,dy,col,full,split,close_) {
+    let start=lo/65536;
+    let stop=(hi+65535)/65536;
+    if col<start { return full; }
+    if col>=stop { return 0; }
+    let first=(start+1)*65536-lo;
+    let last=hi-(stop-1)*65536;
+    if stop-start==1 {
+      if split==0 { return ((65536-first+last)/512%256)*full/256; }
+      let a=(first+65536-last)/512%256;
+      if full==255 && close_==0 { return full-a; }
+      return full-a*full/256;
+    }
+    if col==start { return (full+256-aa_triangle(first,dy))%256; }
+    if stop-start==2 { return aa_triangle(last,dy); }
+    let h=last*dy/65536;
+    if col==stop-1 { return last*h/65536/512%256; }
+    return (h+dy/2+(stop-2-col)*dy)/256%256;
+  }
+
+  proc aa_blit(row,l,r,b,c,dl,dr,full,close_) {
+    if l>r { return 0; }
+    var bl=b;
+    var br=c;
+    if bl>br {
+      bl=(aa_max(aa_min(l,b),aa_min(r,c))+aa_min(aa_max(l,b),aa_max(r,c)))/2;
+      br=bl;
+    }
+    if l==r && bl==br { return 0; }
+    let lo=aa_min(l,bl);
+    let hi=aa_max(l,bl);
+    let u=aa_min(r,br);
+    let v=aa_max(r,br);
+    let end=(v+65535)/65536;
+    var x=lo/65536;
+    var split=0;
+    if (hi+65535)/65536<=u/65536 { split=1; }
+    while x<end {
+      var a=full;
+      if split==0 && end-lo/65536==1 {
+        a=(u-lo+v-hi)/512%256;
+        if full!=255 || close_!=0 { a=a*full/256; }
+      } else {
+        a=a-aa_cut(lo,hi,dl,x,full,split,close_);
+        a=a-aa_cut(end*65536-v,end*65536-u,dr,end-1-x,full,split,close_);
+      }
+      let p=row*sf_stride+x;
+      if a>0 && x>=0 && x<sf_stride { pixels[p]=aa_min(255,pixels[p]+a); }
+      x=x+1;
+    }
+    return 0;
+  }
+
+  proc aa_active(y) {
+    var n=0;
+    var i=0;
+    while i<aa_count {
+      if aa_top[i]<=y && y<aa_end[i] {
+        var j=n;
+        var more=1;
+        while j>0 && more==1 {
+          let k=aa_order[j-1];
+          if aa_x[k]<aa_x[i] || (aa_x[k]==aa_x[i] && aa_step[k]<=aa_step[i]) { more=0; } else {
+            aa_order[j]=k;
+            j=j-1;
+          }
+        }
+        aa_order[j]=i;
+        n=n+1;
+      }
+      i=i+1;
+    }
+    return n;
+  }
+
+  proc aa_rows(y,n) {
+    var h=4-y%4;
+    var i=0;
+    while i<aa_count {
+      if aa_top[i]>y { h=aa_min(h,aa_top[i]-y); }
+      if aa_end[i]>y { h=aa_min(h,aa_end[i]-y); }
+      i=i+1;
+    }
+    i=1;
+    while i<n {
+      let a=aa_order[i-1];
+      let b=aa_order[i];
+      if aa_x[a]+aa_step[a]>aa_x[b]+aa_step[b] { h=1; }
+      i=i+1;
+    }
+    if h==3 { return 1; }
+    return h;
+  }
+
+  proc aa_walk(side,left_clip,right_clip) {
+    var y=0;
+    while y<side*4 {
+      let n=aa_active(y);
+      let h=aa_rows(y,n);
+      var i=0;
+      var wind=0;
+      var left_=0;
+      var l=0;
+      var prev=left_clip;
+      while i<n {
+        let k=aa_order[i];
+        let x=aa_x[k];
+        aa_x[k]=x+sf_div(aa_step[k]*h,4);
+        if wind==0 { left_=k; l=x; }
+        wind=wind+aa_dir[k];
+        if wind==0 {
+          var close_=0;
+          if prev>aa_min(l,aa_x[left_])/65536 { close_=1; }
+          if i+1<n {
+            let next_=aa_order[i+1];
+            if aa_x[k]+65536>=aa_x[next_]-aa_abs(aa_step[next_]) { close_=1; }
+          }
+          aa_blit(y/4,aa_max(left_clip*65536,l),aa_min(right_clip*65536,x),
+            aa_max(left_clip*65536,aa_x[left_]),aa_min(right_clip*65536,aa_x[k]),aa_inv[left_],aa_inv[k],(255*h+2)/4,close_);
+          prev=(aa_max(x,aa_x[k])+65535)/65536;
+        }
+        i=i+1;
+      }
+      y=y+h;
+    }
+    if right_clip-left_clip>32 {
+      var p=0;
+      while p<side*side {
+        if pixels[p]<8 { pixels[p]=0; }
+        if pixels[p]>247 { pixels[p]=255; }
+        p=p+1;
+      }
+    }
+    return 0;
+  }

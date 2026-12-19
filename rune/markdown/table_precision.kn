@@ -1,0 +1,36 @@
+# Keep 16 fractional bits through placement. A wire delta has six.
+fn md_scroll_extent(n_) = min(2199023254528,max(0,n_))
+fn md_scroll_left(limit_,distance_,rtl_) = {
+  let end_ = md_scroll_extent(limit_);
+  let pos_ = min(end_,md_scroll_extent(distance_));
+  if rtl_==1 { end_-pos_ } else { pos_ }
+}
+
+# Wheel chaining tests the room in the requested direction before
+# clamping the movement. A residual half point still paints a fade.
+fn md_scroll_move(limit_,distance_,rtl_,dx_) = {
+  let end_ = md_scroll_extent(limit_);
+  let x_ = md_scroll_left(end_,distance_,rtl_);
+  let shift_ = max(-2147483647,min(2147483647,dx_))*1024;
+  let room_ = if shift_>0 { x_ } else { end_-x_ };
+  md_scroll_left(end_,if room_>32768 { x_-shift_ } else { x_ },rtl_)
+}
+
+# Positive normal binary32 to binary16, ties to even. A nonzero fade
+# is at least 1/64 point, so the half subnormal range is unreachable.
+fn md_fade_half(bits_) = {
+  let bits = min(1199562752,max(0,bits_));
+  let hi_ = bits/8192;
+  if bits<947912704 { 0 } else {
+    (bits+4095+hi_%2)/8192-114688
+  }
+}
+
+# Thumb travel is relative to the logical start edge. Subtract only
+# after bounding each signed wire coordinate, so a captured pointer
+# can cross the entire range without losing the high bit.
+fn md_scroll_coord(x_) = min(2147483647,max(-2147483648,x_))
+fn md_scroll_drag_delta(x_,press_,rtl_) = {
+  let d_=md_scroll_coord(x_)-md_scroll_coord(press_);
+  if rtl_==1 { 0-d_ } else { d_ }
+}

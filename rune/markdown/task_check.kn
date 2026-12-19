@@ -1,0 +1,47 @@
+  # kit-check from rune-kit-core/src/tokens/glyphs.rs. See rune/LICENSE.
+  proc md_check_coord(i):f32 {
+    return from_bits32(u64(md_outline[i]))*sf_scale;
+  }
+
+  proc md_check_mask(side,size_:f32) {
+    if side<1 || side>640 || side*side>len(pixels) { fail("invalid task mark size"); }
+    let x=f32(3);
+    let y=f32(717905)/f32(100000);
+    let u=f32(502703)/f32(100000);
+    let v=f32(885135)/f32(100000);
+    let a=f32(9);
+    let b=f32(7)/f32(2);
+    if !isfinite(size_) || size_<=f32(0) || size_>f32(side)+f32(1)/f32(64)
+        || size_<=f32(side-1) { fail("invalid task mark scale"); }
+    # Match TextSystem's 6-bit shortfall below the integer canvas.
+    let short_=sf_min(f32(63),sf_max(f32(0),floor32((f32(side)-size_)*f32(64)+f32(1)/f32(2))));
+    let units=side*64-i64(short_);
+    let s=f32(units)/f32(768);
+    sf_stride=side;
+    sf_scale=s;
+    var i=0;
+    if units<=514 {
+      let peak=sf_min(f32(1),f32((units*255+256)/512)/f32(255));
+      while i<side*side { aa_ink[i]=f32(0); i=i+1; }
+      ah_line(x*s,y*s,u*s,v*s,peak);
+      ah_line(u*s,v*s,a*s,b*s,peak);
+      i=0;
+      while i<side*side {
+        pixels[i]=i64(floor32(aa_ink[i]*f32(255)+f32(1)/f32(2)));
+        i=i+1;
+      }
+      return 0;
+    }
+    while i<side*side { pixels[i]=0; i=i+1; }
+    aa_count=0;
+    i=0;
+    while i<len(md_outline) {
+      let j=(i+2)%len(md_outline);
+      aa_line(sf_fixed(md_check_coord(i))*256,(sf_fixed(md_check_coord(i+1))+32)/64,
+        sf_fixed(md_check_coord(j))*256,(sf_fixed(md_check_coord(j+1))+32)/64);
+      i=i+2;
+    }
+    let left_=i64(floor32(md_check_coord(14)));
+    let right_=-i64(floor32(-md_check_coord(10)));
+    return aa_walk(side,left_,right_);
+  }

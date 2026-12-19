@@ -1,0 +1,22 @@
+  # push_code strips one final line ending before splitting on LF.
+  # Even an empty body has one selectable row.
+  proc md_diff_rows(start,stop) {
+    if start==stop { return 1; }
+    return 1+countbyte(ar,start,stop-start-1,10);
+  }
+
+  # The caller removes container indentation and the line ending first.
+  # Headers take priority over the addition and deletion prefixes.
+  proc md_diff_line(s,e) {
+    if s==e { return 0; }
+    let b=ar[s];
+    if b==43 || b==45 {
+      if e-s>=4 && ar[s+1]==b && ar[s+2]==b && ar[s+3]==32 { return 1; }
+      if b==43 { return 2; }
+      return 3;
+    }
+    if e-s>=2 && b==64 && ar[s+1]==64 { return 1; }
+    if e-s>=5 && b==100 && cmpbytes(ar,s,md_tag_name,0,put(md_tag_name,0,"diff "))==0 { return 1; }
+    if e-s>=6 && b==105 && cmpbytes(ar,s,md_tag_name,0,put(md_tag_name,0,"index "))==0 { return 1; }
+    return 0;
+  }

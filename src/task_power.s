@@ -2,8 +2,55 @@
 # 8 = signed literal in the high dword, 9 = parameter displacement,
 # 10 = unsigned or wide signed power of two, with signed exponent tag
 # bit 8 indicating a negative divisor. Other wide values stay opaque.
-.ifndef HEAD_TEST
 .text
+# The pure parser supplies the start of the saved left operand.
+# Require an exact push and literal span, including the full immediate.
+# Preserve the ordinary proof term and conservative stack accounting.
+pure_power_div:
+.ifndef HEAD_TEST
+    cmp qword ptr [t_opt],0
+    je .Lpower_skip
+    mov rax,[arm_target]
+    or rax,[wasm_target]
+    or rax,[ghost]
+    or rax,[raw_fn]
+    jnz .Lpower_skip
+    mov rcx,[code_end]
+    sub rcx,rdi
+    cmp rcx,8
+    jne 1f
+    cmp dword ptr [rdi],0xc0c74850
+    jne .Lpower_skip
+    movsxd rax,dword ptr [rdi+4]
+    jmp 2f
+1:  cmp rcx,11
+    jne .Lpower_skip
+    cmp byte ptr [rdi],0x50
+    jne .Lpower_skip
+    cmp word ptr [rdi+1],0xb848
+    jne .Lpower_skip
+    mov rax,[rdi+3]
+2:  cmp rax,-1
+    je .Lpower_skip
+    xor edx,edx
+    test rax,rax
+    jns 3f
+    neg rax
+    mov edx,256
+3:  call t_power_shape
+    test r8,r8
+    jz .Lpower_skip
+    save
+    mov r15,rdi
+    xor r12d,r12d
+    call t_power_div
+    done
+.else
+    xor eax,eax
+    ret
+.endif
+
+.ifndef HEAD_TEST
 t_int_shape:
     movsxd rdx,eax
     cmp rax,rdx

@@ -90,8 +90,9 @@
     return used;
   }
 
-  proc font_substitute(count) {
-    let k = font_face*2;
+  proc font_substitute(count,tabular_) {
+    var k = font_face*2;
+    if tabular_ == 1 { k = 16+font_face; }
     var n = count;
     var i = 0;
     while i < font_counts[k] {

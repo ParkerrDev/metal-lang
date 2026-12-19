@@ -1,0 +1,5 @@
+  proc md_run(p, e, marker) {
+    var q = p;
+    while q < e && ar[q] == marker { q = q + 1; }
+    return q - p;
+  }

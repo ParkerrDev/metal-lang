@@ -1,0 +1,45 @@
+  # Rune's packed instance clip. See rune/LICENSE and rune-paint/shaders/clip.wgsl.
+  proc clip_half(bits): f32 {
+    let magnitude = bit(bits, 32767);
+    var v = f32(magnitude) / f32(16777216);
+    if magnitude >= 1024 {
+      v = from_bits32(u64(939524096 + magnitude * 8192));
+    }
+    if bits >= 32768 {
+      return -v;
+    }
+    return v;
+  }
+
+  proc clip_abs(w:f32):f32 {
+    if w<f32(0) { return -w; }
+    return w;
+  }
+
+  proc clip_ramp(d: f32, w: f32, device_): f32 {
+    if w == f32(0) {
+      return saturate(d + f32(1) / f32(2));
+    }
+    # The device shader multiplies by the reciprocal. The scalar
+    # rune-ref path divides directly and rounds only once.
+    var t = f32(0);
+    if device_==1 { t=saturate(d*(f32(1)/clip_abs(w))); }
+    else { t=saturate(d/clip_abs(w)); }
+    if w < f32(0) {
+      return t;
+    }
+    return t * t * (f32(3) - f32(2) * t);
+  }
+
+  proc clip_shift(d: f32, width: f32, offset: f32, device_): f32 {
+    if offset == f32(0) {
+      return clip_ramp(d, width, device_);
+    }
+    let hard = clip_ramp(d, f32(0), device_);
+    if offset >= f32(1) {
+      return hard;
+    }
+    let soft = clip_ramp(d + offset * clip_abs(width), width, device_);
+    if soft < hard { return soft; }
+    return hard;
+  }

@@ -1,0 +1,65 @@
+fn md_punctuation(c) = int((c >= 33 && c <= 47) || (c >= 58 && c <= 64) ||
+                           (c >= 91 && c <= 96) || (c >= 123 && c <= 126))
+
+layout MarkdownOffset { offset: u16 }
+
+# 2 allows word boundaries, 3 also allows emergency cluster breaks.
+# Scrolling code (4) keeps hard lines. Diff rows still follow prose.
+fn md_wrap_mode(anywhere_,scroll_,code_,wrapped_) =
+  if code_==1 && wrapped_==1 { 3 } else {
+    if scroll_==1 && code_==1 { 4 } else { 2+int(anywhere_==1) }
+  }
+
+# The default Markdown dialect maps soft breaks to spaces.
+fn md_break_byte(blanks, escaped) = if blanks >= 2 || escaped == 1 { 10 } else { 32 }
+
+# Inline code uses nonbreaking padding. Restore the line opportunities
+# at its edges from rune-kit-core's markdown/parser/text.rs.
+fn md_cjk(c) = if c >= 65536 { int(c >= 131072 && c <= 205743) } else {
+  if c < 4352 { 0 } else {
+    if c < 13312 {
+      int(c <= 4607 || (c >= 12293 && c <= 12295) ||
+          (c >= 12352 && c <= 12687) || (c >= 12704 && c <= 12735))
+    } else {
+      int(c <= 19903 || (c >= 19968 && c <= 40959) ||
+          (c >= 44032 && c <= 55215) || (c >= 63744 && c <= 64255) ||
+          (c >= 65382 && c <= 65439))
+    }
+  }
+}
+fn md_nonstarter(c) = int(
+  c == 12293 || c == 12445 || c == 12446 || c == 12541 || c == 12542 || c == 12540 ||
+  c == 12539 || c == 65381 || c == 12353 || c == 12355 || c == 12357 || c == 12359 ||
+  c == 12361 || c == 12387 || c == 12419 || c == 12421 || c == 12423 || c == 12430 ||
+  c == 12437 || c == 12438 || c == 12449 || c == 12451 || c == 12453 || c == 12455 ||
+  c == 12457 || c == 12483 || c == 12515 || c == 12517 || c == 12519 || c == 12526 ||
+  c == 12533 || c == 12534 || c == 65383 || c == 65384 || c == 65385 || c == 65386 ||
+  c == 65387 || c == 65391 || c == 65388 || c == 65389 || c == 65390 || c == 65392)
+fn md_after_punct(c) = int(
+  c == 12289 || c == 12290 || c == 65292 || c == 65294 || c == 65306 || c == 65307 ||
+  c == 65281 || c == 65311 || c == 65289 || c == 65341 || c == 65373 || c == 12301 ||
+  c == 12303 || c == 12305 || c == 12299 || c == 12297 || c == 12309 || c == 12311 ||
+  c == 12313 || c == 12315 || c == 12318 || c == 12319 || c == 12539 || c == 65381 ||
+  c == 65377 || c == 65379 || c == 65380 || c == 12316 || c == 65374 || c == 65295 ||
+  c == 65372 || c == 8212 || c == 8230)
+fn md_open_punct(c) = int(
+  c == 65288 || c == 65339 || c == 65371 || c == 12300 || c == 12302 || c == 12304 ||
+  c == 12298 || c == 12296 || c == 12308 || c == 12310 || c == 12312 || c == 12314 ||
+  c == 12317 || c == 65378)
+fn md_code_prefix(c) = int(
+  c == 40 || c == 91 || c == 123 || c == 60 || c == 34 || c == 39 ||
+  c == 8220 || c == 8216 || c == 161 || c == 191)
+
+fn md_space_char(c) = int((c >= 9 && c <= 13) || c == 32 || c == 133 || c == 160 ||
+  c == 5760 || (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 ||
+  c == 8239 || c == 8287 || c == 12288)
+
+fn md_code_start(c) = int((md_cjk(c) == 1 && md_nonstarter(c) == 0) || md_open_punct(c) == 1)
+
+fn md_before_code(prev, first) = int(md_space_char(prev) == 0 && prev != 45 && prev != 8211 &&
+  (md_cjk(prev) == 1 || md_after_punct(prev) == 1 ||
+   (md_code_prefix(prev) == 0 && md_open_punct(prev) == 0 && md_code_start(first) == 1)))
+
+fn md_after_code(last, next) = int(md_code_start(next) == 1 || next == 8212 ||
+  (((next >= 48 && next <= 57) || (next >= 65 && next <= 90) || (next >= 97 && next <= 122)) &&
+   (md_cjk(last) == 1 || md_after_punct(last) == 1)))

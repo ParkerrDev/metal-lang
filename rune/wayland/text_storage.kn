@@ -1,0 +1,17 @@
+  var ti_manager;
+  var ti_global;
+  var ti_focus;
+  var ti_enabled;
+  var ti_serial;
+  var ti_first;
+  var ti_wait;
+  var ti_bad;
+  var ti_pending;
+  var ti_before;
+  var ti_after;
+  var ti_left;
+  var ti_right;
+  buf ti_preedit[4000];
+  var ti_mark;
+  buf ti_insert[4000];
+  var ti_size;

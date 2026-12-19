@@ -1,0 +1,142 @@
+  proc md_html_block_name(n) {
+    if n == 1 {
+      if is(md_html_name,n,"p") { return 1; }
+    }
+    if n == 2 {
+      if is(md_html_name,n,"dd") || is(md_html_name,n,"dl") { return 1; }
+      if is(md_html_name,n,"dt") || is(md_html_name,n,"h1") { return 1; }
+      if is(md_html_name,n,"h2") || is(md_html_name,n,"h3") { return 1; }
+      if is(md_html_name,n,"h4") || is(md_html_name,n,"h5") { return 1; }
+      if is(md_html_name,n,"h6") || is(md_html_name,n,"hr") { return 1; }
+      if is(md_html_name,n,"li") || is(md_html_name,n,"ol") { return 1; }
+      if is(md_html_name,n,"td") || is(md_html_name,n,"th") { return 1; }
+      if is(md_html_name,n,"tr") || is(md_html_name,n,"ul") { return 1; }
+    }
+    if n == 3 {
+      if is(md_html_name,n,"col") || is(md_html_name,n,"dir") { return 1; }
+      if is(md_html_name,n,"div") || is(md_html_name,n,"nav") { return 1; }
+    }
+    if n == 4 {
+      if is(md_html_name,n,"base") || is(md_html_name,n,"body") { return 1; }
+      if is(md_html_name,n,"form") || is(md_html_name,n,"head") { return 1; }
+      if is(md_html_name,n,"html") || is(md_html_name,n,"link") { return 1; }
+      if is(md_html_name,n,"main") || is(md_html_name,n,"menu") { return 1; }
+    }
+    if n == 5 {
+      if is(md_html_name,n,"aside") || is(md_html_name,n,"frame") { return 1; }
+      if is(md_html_name,n,"param") || is(md_html_name,n,"table") { return 1; }
+      if is(md_html_name,n,"tbody") || is(md_html_name,n,"tfoot") { return 1; }
+      if is(md_html_name,n,"thead") || is(md_html_name,n,"title") { return 1; }
+      if is(md_html_name,n,"track") { return 1; }
+    }
+    if n == 6 {
+      if is(md_html_name,n,"center") || is(md_html_name,n,"dialog") { return 1; }
+      if is(md_html_name,n,"figure") || is(md_html_name,n,"footer") { return 1; }
+      if is(md_html_name,n,"header") || is(md_html_name,n,"iframe") { return 1; }
+      if is(md_html_name,n,"legend") || is(md_html_name,n,"option") { return 1; }
+      if is(md_html_name,n,"search") { return 1; }
+    }
+    if n == 7 {
+      if is(md_html_name,n,"address") || is(md_html_name,n,"article") { return 1; }
+      if is(md_html_name,n,"caption") || is(md_html_name,n,"details") { return 1; }
+      if is(md_html_name,n,"section") || is(md_html_name,n,"summary") { return 1; }
+    }
+    if n == 8 {
+      if is(md_html_name,n,"basefont") || is(md_html_name,n,"colgroup") { return 1; }
+      if is(md_html_name,n,"fieldset") || is(md_html_name,n,"frameset") { return 1; }
+      if is(md_html_name,n,"menuitem") || is(md_html_name,n,"noframes") { return 1; }
+      if is(md_html_name,n,"optgroup") { return 1; }
+    }
+    if n == 10 {
+      if is(md_html_name,n,"blockquote") || is(md_html_name,n,"figcaption") { return 1; }
+    }
+    return 0;
+  }
+
+  # 1 to 4 have distinct closing tags, 5 to 8 have fixed punctuation
+  # terminators. 9 and 10 stop before the first blank line.
+  proc md_html_open(p, e, prose) {
+    if p+1 >= e || ar[p] != 60 { return 0; }
+    let c = ar[p+1];
+    if c == 63 { return 6; }
+    if c == 33 {
+      if p+3 < e && ar[p+2] == 45 && ar[p+3] == 45 { return 5; }
+      if p+9 <= e {
+        copybytes(md_html_name,0,ar,p+2,7);
+        if is(md_html_name,7,"[CDATA[") { return 7; }
+      }
+      if p+2 < e && md_html_alpha(ar[p+2]) == 1 { return 8; }
+      return 0;
+    }
+    var closing = 0;
+    if c == 47 { closing = 1; }
+    let s = p + 1 + closing;
+    if s == e || md_html_alpha(ar[s]) == 0 { return 0; }
+    var q = s;
+    while q < e && (md_html_alpha(ar[q]) == 1 || (48 <= ar[q] && ar[q] <= 57) || ar[q] == 45) {
+      if q-s < len(md_html_name) {
+        var b = ar[q];
+        if b >= 65 && b <= 90 { b = b+32; }
+        md_html_name[q-s] = b;
+      }
+      q = q+1;
+    }
+    let n = q-s;
+    let boundary = q == e || ar[q] == 32 || ar[q] == 9 || ar[q] == 62;
+    if closing == 0 && n <= 8 && (boundary || ar[q] == 12) {
+      if is(md_html_name,n,"pre") { return 1; }
+      if is(md_html_name,n,"style") { return 2; }
+      if is(md_html_name,n,"script") { return 3; }
+      if is(md_html_name,n,"textarea") { return 4; }
+    }
+    if (boundary || (q+1 < e && ar[q] == 47 && ar[q+1] == 62)) && md_html_block_name(n) == 1 {
+      return 9;
+    }
+    if prose == 0 {
+      let stop = md_html_tag(q,e,closing);
+      if stop >= 0 && md_tail(stop,e) == 0 { return 10; }
+    }
+    return 0;
+  }
+
+  proc md_html_closed(s, e, kind) {
+    var q = s;
+    while q < e {
+      q = findbyte(ar,q,e-q,62);
+      if q == e { return 0; }
+      if kind == 8 { return 1; }
+      if kind == 5 && q-s >= 2 && ar[q-2] == 45 && ar[q-1] == 45 { return 1; }
+      if kind == 6 && q > s && ar[q-1] == 63 { return 1; }
+      if kind == 7 && q-s >= 2 && ar[q-2] == 93 && ar[q-1] == 93 { return 1; }
+      if kind <= 4 {
+        var n = 5;
+        if kind == 2 { n = 7; }
+        if kind == 3 { n = 8; }
+        if kind == 4 { n = 10; }
+        if q-s >= n {
+          copybytes(md_html_name,0,ar,q-n,n);
+          if kind == 1 && is(md_html_name,n,"</pre") { return 1; }
+          if kind == 2 && is(md_html_name,n,"</style") { return 1; }
+          if kind == 3 && is(md_html_name,n,"</script") { return 1; }
+          if kind == 4 && is(md_html_name,n,"</textarea") { return 1; }
+        }
+      }
+      q = q+1;
+    }
+    return 0;
+  }
+
+  proc md_html_block(line_start, start, end, kind) {
+    md_kind = 8;
+    md_html_line_start = line_start;
+    md_start = start;
+    var p = md_html_line_start;
+    while p < end {
+      let lf = findbyte(ar,p,end-p,10);
+      if kind >= 9 && md_tail(p,md_eol(p,lf)) == 0 { md_stop = p; return p; }
+      md_stop = md_min(lf+1,end);
+      if kind < 9 && md_html_closed(p,lf,kind) == 1 { return md_stop; }
+      p = md_stop;
+    }
+    return end;
+  }

@@ -1,0 +1,22 @@
+# Fixed table viewports reserve four points at each end and require
+# space for a 24 point thumb. The scroll distance uses 16.16 units.
+fn md_bar_shows(width64_,limit_) = int(width64_>=2048 && limit_>32768)
+
+# A recent scroll permits grabs immediately. A hover reveal alone
+# must dwell long enough for the pointer to settle over the table.
+fn md_bar_ready(age_,hold_) = int(age_>140000 || hold_>0)
+
+fn md_bar_remaining(hold_,elapsed_) =
+  max(0,min(800000,max(0,hold_))-min(800000,max(0,elapsed_)))
+
+fn md_bar_min(a_,b_) = min(a_,b_)
+fn md_bar_max(a_,b_) = max(a_,b_)
+
+# A changed content extent opens a half-second follow window. Hand
+# scrolling, viewport resizing and hidden overlays land immediately.
+fn md_bar_follow(left_,delta_,cut_) =
+  if cut_!=0 { 0 } else {
+    if delta_>32768 || delta_<-32768 { 500000 } else { min(500000,max(0,left_)) }
+  }
+
+fn md_table_lands(diff_) = int(diff_>-2 && diff_<2)

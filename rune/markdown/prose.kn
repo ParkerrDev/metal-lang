@@ -1,0 +1,25 @@
+  # A fixed, centered table can break out of the prose measure up to
+  # the available text width. Nested tables pay their container indent.
+  proc md_prose_target(text_:f32,prose_:f32,card_:f32,indent_:f32,center_):f32 {
+    var target_ = text_;
+    if indent_>=f32(0) {
+      if prose_>f32(0) && prose_<target_ { target_ = prose_; }
+      target_ = target_-indent_;
+      if target_<f32(0) { return f32(0); }
+    } else {
+      if center_==1 && prose_>f32(0) {
+        var desired_ = card_;
+        if desired_<prose_ { desired_ = prose_; }
+        if desired_<target_ { target_ = desired_; }
+      }
+    }
+    return target_;
+  }
+
+  # A negative cap leaves a full-width viewport free to fill its parent.
+  proc md_prose_cap(card_:f32,prose_:f32,full_,center_,fixed_):f32 {
+    if full_==0 { return card_; }
+    if center_==0 || prose_<=f32(0) { return f32(-1); }
+    if fixed_==0 && card_<prose_ { return prose_; }
+    return card_;
+  }

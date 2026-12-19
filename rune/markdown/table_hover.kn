@@ -1,0 +1,18 @@
+  # Rune neutral hover enters immediately. On exit use the 100 ms
+  # ease-out cubic (0,0,0.58,1). Invert x(t) by bounded bisection.
+  proc md_hover_alpha(remaining_,alpha_): f64 {
+    if remaining_ <= 0 { return f64(0); }
+    if remaining_ >= 100000 { return f64(alpha_); }
+    let x_ = f64(100000-remaining_)/f64(100000);
+    var lo_ = f64(0);
+    var hi_ = f64(1);
+    var i_ = 0;
+    while i_ < 24 {
+      let t_ = (lo_+hi_)/f64(2);
+      let u_ = t_*t_*(f64(174)-f64(74)*t_)/f64(100);
+      if u_ < x_ { lo_ = t_; } else { hi_ = t_; }
+      i_ = i_+1;
+    }
+    let a_ = f64(1)-hi_*hi_*(f64(3)-f64(2)*hi_);
+    return a_*f64(alpha_);
+  }

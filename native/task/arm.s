@@ -30,6 +30,17 @@ op_TDIE:
 task_message:
     .ascii "kern: task failed (I/O, range or overflow)\n"
     .balign 4
+op_TSTATEMENT:
+    b 1f
+statement_message:
+    .ascii "kern: procedure called as a statement returned nonzero\n"
+statement_end:
+    .balign 4
+1:  mov x0,#2
+    adr x1,statement_message
+    mov x2,#(statement_end-statement_message)
+    mov x8,#64
+    svc #0
 op_TSTART:
     .long 0,0,0,0
     adr x20,op_TSTART
@@ -139,8 +150,14 @@ op_TEXIT:
 
 op_TFS:
 .include "native/task/fs-aarch64.s"
+op_TFILES:
+.include "native/task/files-aarch64.s"
 op_TPROC:
 .include "native/task/proc-aarch64.s"
+op_TTTY:
+.include "native/task/tty-aarch64.s"
+op_TMARK:
+.include "native/task/mark-aarch64.s"
 op_TPOP5:
     ldr x5,[x28],#8
 op_TPOP6:
@@ -149,6 +166,7 @@ op_TPOP7:
     ldr x7,[x28],#8
 .include "native/task/json-spans-aarch64.s"
 .include "native/task/json-compact-aarch64.s"
+.include "native/task/json-aarch64.s"
 op_TNEGATIVE:
     tbnz x0,#63,.+8
 op_TAND:

@@ -1,0 +1,6 @@
+  var ss_radius:f32;
+  var ss_hair;
+  var ss_free;
+  var ss_work;
+  var ss_alpha;
+  buf ss_curve_mask[409600];

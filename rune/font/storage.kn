@@ -9,8 +9,9 @@
   words font_weight[8];
   words font_glyphs[8];
   words font_long_metrics[8];
-  words font_lookups[256];
-  words font_counts[16];
+  words font_lookups[384];
+  words font_counts[24];
+  var font_tabular;
   var font_lo;
   var font_hi;
   var font_face;

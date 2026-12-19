@@ -13,7 +13,7 @@ class Limits:
 
     @property
     def input_bytes(self):
-        return 40 + 8 + 5 * self.atlas**2 + (128 + 80) * self.records
+        return 40 + 8 + 8 + 5 * self.atlas**2 + (128 + 80) * self.records
 
     @property
     def frame_bytes(self):

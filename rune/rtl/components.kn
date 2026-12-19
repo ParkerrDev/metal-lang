@@ -22,6 +22,12 @@
     rt_mask[i] = 0;
     rt_mark[i] = 0;
     var pos = start+gb_size(c);
+    if rt_external == 1 && start < len(rt_advance) && rt_advance[start] > 0 {
+      if rt_advance[start] > 65536 { return 4; }
+      if pos != end && (pos+3 != end || gb_scalar(pos) != 65039) { return 3; }
+      rt_letter[i] = c;
+      return 0;
+    }
     if (c >= 1569 && c <= 1594) || (c >= 1601 && c <= 1610) {
       rt_mask[i] = rt_join0[c-1536];
       while pos < end {
@@ -60,6 +66,13 @@
 
   proc rt_map(i,n) {
     let c = rt_letter[i];
+    let start = bd_atoms[i].start;
+    if rt_external == 1 && start < len(rt_advance) && rt_advance[start] > 0 {
+      rt_face[i] = 2;
+      rt_base[i] = c;
+      rt_dot[i] = 0;
+      return 0;
+    }
     font_face = 0;
     let original = gb_scalar(bd_atoms[i].start);
     var gid = font_lookup(original);
@@ -113,6 +126,18 @@
   }
 
   proc rt_place(i,k,pixels) {
+    if rt_face[i] == 2 {
+      let start = bd_atoms[i].start;
+      let advance = f32(rt_advance[start])/f32(64);
+      rt_emit(rt_base[i],advance,f32(0),f32(0));
+      rt_clusters[k].start = start;
+      rt_clusters[k].stop = bd_atoms[i].stop;
+      rt_clusters[k].rtl = bd_atoms[i].level%2;
+      rt_clusters[k].face = 2;
+      rt_clusters[k].width = i64(to_bits(advance));
+      rt_clusters[k].count = 1;
+      return 0;
+    }
     font_face = rt_face[i];
     let first = rt_used;
     let base = rt_base[i];
