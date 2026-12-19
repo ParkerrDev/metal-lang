@@ -1,0 +1,8 @@
+task {
+  buf text[4];
+  proc main() {
+    var i=4;
+    byte(1,text[i]);
+    return 0;
+  }
+}

@@ -1,0 +1,94 @@
+  # Compute the loss without a particular rule once. Rows matched earlier
+  # never change. For the rest, tabulate the gain over the suffix for
+  # every threshold and action. Zero means deletion.
+  proc substitutions(pos) {
+    var i=0;
+    while i<len(histogram) { histogram[i]=0; i+=1; }
+    var base=0;
+    i=0;
+    while i<bounds[2] {
+      let f=example[i];
+      var j=0;
+      while j<16 && (j==pos || parent[j]==0 ||
+          attr[8*f+bit(parent[j],7)]>bit(shr(parent[j],3),31)) { j+=1; }
+      var pick=fallback;
+      if j<16 { pick=parent[j]/256-1; }
+      let charge=grouped[6*i+pick];
+      base+=charge;
+      if j>pos {
+        var a=0;
+        while a<8 {
+          let off=(a*33+attr[f*8+a])*6;
+          var b=0;
+          while b<6 {
+            histogram[off+b]=histogram[off+b]+charge-grouped[6*i+b];
+            b+=1;
+          }
+          a+=1;
+        }
+      }
+      i+=1;
+    }
+    let original=training;
+    var best=base;
+    var ruleNow=0;
+    var better=0;
+    editCost[pos*1792]=base;
+    if base<original { better=1; }
+    var a=0;
+    while a<8 {
+      var b=0;
+      while b<6 {
+        var acc=0;
+        var t=0;
+        while t<32 {
+          acc+=histogram[(a*33+t)*6+b];
+          let v=base-acc;
+          editCost[pos*1792+256*(1+b)+8*t+a]=v;
+          if v<original { better+=1; }
+          if v<best { best=v; ruleNow=256*(1+b)+8*t+a; }
+          t+=1;
+        }
+        b+=1;
+      }
+      a+=1;
+    }
+    child[pos]=ruleNow;
+    if evaluate(1)!=best || best>original { fail("replacement mismatch"); }
+    child[pos]=parent[pos];
+    if best<bestLoss {
+      bestLoss=best; position=pos; replacement=ruleNow; swapWith=16;
+    }
+    return better;
+  }
+
+  proc sweep() {
+    var better=0;
+    var i=0;
+    bestLoss=training;
+    while i<16 {
+      better+=substitutions(i);
+      editCost[i*1792+1+i]=training;
+      var j=i+1;
+      while j<16 {
+        child[j]=parent[i]; child[i]=parent[j];
+        let v=evaluate(1);
+        editCost[i*1792+1+j]=v;
+        editCost[j*1792+1+i]=v;
+        if v<training { better+=1; }
+        if v<bestLoss { bestLoss=v; position=i; swapWith=j; replacement=parent[j]; }
+        child[i]=parent[i]; child[j]=parent[j];
+        j+=1;
+      }
+      i+=1;
+    }
+    if better>0 {
+      if swapWith<16 { child[swapWith]=parent[position]; }
+      child[position]=replacement;
+      if evaluate(1)!=bestLoss { fail("invalid edit witness"); }
+      child[position]=parent[position];
+      if swapWith<16 { child[swapWith]=parent[swapWith]; }
+    }
+    return better;
+  }
+

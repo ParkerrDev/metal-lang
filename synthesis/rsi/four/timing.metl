@@ -1,0 +1,7 @@
+  proc tick() {
+    try let t=monotonic() else { fail("clock"); }
+    return t;
+  }
+
+  proc fieldValue(x) { number(1,x); byte(1,32); return 0; }
+

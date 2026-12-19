@@ -1,0 +1,183 @@
+# A verifier separate from enumeration. Check every witness, then all
+# lower-bound inequalities that could be violated, including equal inputs.
+task {
+  buf image[526336];
+  buf compact[270848];
+  words indexOf[65536];
+  buf modeArg[16];
+  words value[65536];
+  words orderByCost[65536];
+  words seen[65536];
+  var maxScore;
+
+  proc readBook() {
+    var n=0;
+    while n<len(image) {
+      let got=read(0,image,n,len(image)-n);
+      if got==0 { fail("short book"); }
+      n+=got;
+    }
+    if read(0,modeArg,0,1)!=0 { fail("trailing book data"); }
+    var f=0;
+    while f<65536 {
+      let score=i64(shr(load64(image,f*8),34));
+      if score>153 { fail("cost above nine gates"); }
+      value[f]=score;
+      if score>maxScore { maxScore=score; }
+      f+=1;
+    }
+    return 0;
+  }
+
+  proc witness(f) {
+    let t=load64(image,f*8);
+    let a=i64(bit(shr(t,16),65535u));
+    let b=i64(bit(t,65535u));
+    let op=i64(bit(shr(t,32),3u));
+    let v=value[f];
+    if f==0 || f==65535 || f==43690 || f==52428 || f==61680 || f==65280 {
+      if t!=0u { fail("invalid leaf"); }
+      return 0;
+    }
+    if op==0 {
+      if b!=0 || a!=65535-f || v!=16+value[a] { fail("bad complement"); }
+      return 0;
+    }
+    if v!=17+value[a]+value[b] { fail("bad subtree cost"); }
+    if op==1 && bit(a,b)!=f { fail("bad and"); }
+    if op==2 && i64(bor(u64(a),u64(b)))!=f { fail("bad or"); }
+    if op==3 && i64(bxor(u64(a),u64(b)))!=f { fail("bad xor"); }
+    return 0;
+  }
+
+  proc lowerBounds() {
+    var k=0;
+    var score=0;
+    while score<=maxScore {
+      var f=0;
+      while f<65536 {
+        if value[f]==score { orderByCost[k]=f; k+=1; }
+        f+=1;
+      }
+      score+=1;
+    }
+    if k!=65536 { fail("missing cost"); }
+    var i=0;
+    while i<65536 {
+      let a=orderByCost[i];
+      if value[65535-a]>16+value[a] { fail("cheaper unary"); }
+      var j=i;
+      while j<65536 && value[a]+value[orderByCost[j]]+17<maxScore {
+        let b=orderByCost[j];
+        let bound=value[a]+value[b]+17;
+        if value[bit(a,b)]>bound || value[i64(bor(u64(a),u64(b)))]>bound ||
+           value[i64(bxor(u64(a),u64(b)))]>bound { fail("cheaper pair"); }
+        j+=1;
+      }
+      i+=1;
+    }
+    return 0;
+  }
+
+  # A smaller child of a binary gate uses at most four operations.
+  # Give these 3,876 signatures 12-bit indices, leaving 16 bits for the
+  # right child and two bits for the opcode. NOT needs no children.
+  proc put16(p,x) {
+    compact[p]=bit(x,255);
+    compact[p+1]=shr(x,8);
+    return 0;
+  }
+
+  proc publish() {
+    var f=0;
+    var count=0;
+    while f<65536 {
+      if value[f]/16<=4 {
+        if count>=4096 { fail("dictionary overflow"); }
+        put16(262144+count*2,f);
+        indexOf[f]=count;
+        count+=1;
+      }
+      f+=1;
+    }
+    f=0;
+    while f<65536 {
+      let t=load64(image,f*8);
+      let a=i64(bit(shr(t,16),65535u));
+      let b=i64(bit(t,65535u));
+      let op=i64(bit(shr(t,32),3u));
+      if op>0 {
+        if value[a]/16>4 { fail("large left child"); }
+        put16(f*4,b);
+        put16(f*4+2,op*4096+indexOf[a]);
+      }
+      f+=1;
+    }
+    var i=0;
+    while i<256 {
+      put16(270336+i*2,i64(load64(image,524288+i*8)));
+      i+=1;
+    }
+    # Reconstruct all tokens from the serialized bytes before publishing.
+    f=0;
+    while f<65536 {
+      let code=load64(compact,f*4);
+      let op=bit(shr(code,28),3u);
+      var decoded=0u;
+      if op>0u {
+        let k=i64(bit(shr(code,16),4095u));
+        let a=bit(load64(compact,262144+k*2),65535u);
+        decoded=shl(op,32)+shl(a,16)+bit(code,65535u);
+      } else {
+        if value[f]!=0 { decoded=shl(u64(65535-f),16); }
+      }
+      if decoded!=bit(load64(image,f*8),17179869183u) { fail("packing mismatch"); }
+      f+=1;
+    }
+    write(1,compact,0,len(compact));
+    return 0;
+  }
+  proc main() {
+    readBook();
+    var f=0;
+    while f<65536 { witness(f); f+=1; }
+    lowerBounds();
+    # Reconstruct the frozen panel using bit-vector cofactors. Mark
+    # every input permutation of an admitted truth table independently.
+    var i=0;
+    var n=0;
+    while i<65536 && n<256 {
+      f=(40503*i+9823)%65536;
+      if seen[f]==0 && bit(f,21845)!=bit(shr(f,1),21845) &&
+         bit(f,13107)!=bit(shr(f,2),13107) && bit(f,3855)!=bit(shr(f,4),3855) &&
+         f%256!=f/256 {
+        if u64(f)!=load64(image,524288+n*8) { fail("changed panel"); }
+        n+=1;
+        var code=0;
+        while code<256 {
+          let a=code%4;
+          let b=code/4%4;
+          let c=code/16%4;
+          let d=code/64;
+          if a!=b && a!=c && a!=d && b!=c && b!=d && c!=d {
+            var g=0;
+            var x=0;
+            while x<16 {
+              let lane=bit(shr(x,a),1)+2*bit(shr(x,b),1)+4*bit(shr(x,c),1)+8*bit(shr(x,d),1);
+              if bit(f,shl(1,x))!=0 { g+=shl(1,lane); }
+              x+=1;
+            }
+            seen[g]=1;
+          }
+          code+=1;
+        }
+      }
+      i+=1;
+    }
+    if n!=256 { fail("missing panel"); }
+    if argc()==2 && is(modeArg,arg(1,modeArg),"pack") { return publish(); }
+    if argc()!=1 { fail("expected pack or no argument"); }
+    say("Checked 65536 minimum trees and 256 reserved permutation orbits.");
+    return 0;
+  }
+}

@@ -1,0 +1,2 @@
+# Same eight low lanes as the mask example, wrong at lane eight.
+fn main(x,y,z)=bxor(bxor(y,bit(z,bxor(x,y))),bit(x,256))

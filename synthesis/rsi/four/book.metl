@@ -1,0 +1,19 @@
+  proc main() {
+    partition();
+    catalog();
+    if prefix[layers]>=constructors || layers>9 { fail("invalid layers"); }
+    var i=0;
+    while i<65536 {
+      let token=cost[i]*17179869184+rule[i];
+      store64(image,i*8,u64(token));
+      i+=1;
+    }
+    i=0;
+    while i<256 {
+      store64(image,524288+i*8,u64(reserved[i]));
+      i+=1;
+    }
+    write(1,image,0,len(image));
+    return 0;
+  }
+}

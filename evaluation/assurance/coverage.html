@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Metal target coverage and synthesis measurements</title>
+<style>
+:root{--series-a:var(--chart-1,#3070b4);--series-b:var(--chart-2,#db802e);--rule:var(--border,#aaa8);--sub:var(--muted-foreground,#777)}
+body{margin:0;font:14px/1.45 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+main{max-width:780px;margin:auto}
+h2,h3,p{margin:0}
+h2{font-size:16px;letter-spacing:-.02em;font-weight:620}
+h3{font-size:14px;font-weight:580}
+a{color:inherit;text-underline-offset:3px}
+small,p,footer{font-size:12px;color:var(--sub)}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+figure{margin:0}
+.pie{background:conic-gradient(var(--series-a) 0 var(--share),var(--series-b) var(--share) 100%);height:138px;width:138px;border-radius:50%;margin:16px auto}
+.key{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13px}
+.key:before{content:"";height:10px;width:10px;border-radius:50%;background:var(--series-a)}
+.key.other:before{background:var(--series-b)}
+b{font-variant-numeric:tabular-nums;margin-left:auto;font-weight:600}
+figcaption{margin-top:9px;color:var(--sub);font-size:12px}
+section,footer{border-top:1px solid var(--rule);padding-top:14px;margin-top:17px}
+.bars{margin-top:12px;display:grid;grid-template-columns:108px minmax(0,1fr) 78px;gap:5px 10px;align-items:center;font-size:13px}
+.track{height:10px;background:color-mix(in srgb,var(--sub) 12%,transparent);border-radius:2px}
+.fill{height:10px;background:var(--series-a);width:var(--w);border-radius:2px}
+.new{background:var(--series-b)}
+h3{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:14px}
+@media(max-width:560px){.charts{grid-template-columns:1fr;gap:18px}.pie{width:122px;height:122px}.bars{grid-template-columns:88px minmax(0,1fr) 68px;gap:5px 7px}h3{font-size:13px}}
+@media print{*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<div class="charts">
+<figure>
+<h2>PC processor shipments</h2>
+<small>Worldwide client market, Q2 2026</small>
+<div class="pie" style="--share:84.7%" role="img" aria-label="Estimated x86 remainder 84.7 percent and Arm 15.3 percent"></div>
+<div class="key">x86 estimate<b>84.7%</b></div>
+<div class="key other">Arm<b>15.3%</b></div>
+<figcaption><a href="https://assets.theregister.com/2026/08/21/202612/">Mercury Research via The Register</a> reports Arm’s share. The x86 estimate assigns the remainder to x86. Shipments exclude PCs already in use.</figcaption>
+</figure>
+<figure>
+<h2>Metal in web browsers</h2>
+<small>Global browser usage, November 2026</small>
+<div class="pie" style="--share:97.13%" role="img" aria-label="97.13 percent reported support for the WebAssembly BigInt interface, 2.87 percent other"></div>
+<div class="key">Wasm with BigInt<b>97.13%</b></div>
+<div class="key other">Other or unknown<b>2.87%</b></div>
+<figcaption><a href="https://caniuse.com/wasm-bigint">Can I Use and StatCounter</a> measure usage of browsers with the interface for passing 64-bit integers between JavaScript and Wasm.</figcaption>
+</figure>
+</div>
+<section>
+<h2>What ran here</h2>
+<p>Two CPU families, six desktop targets and one WebAssembly target. Linux ran on x86-64 and under AArch64 emulation. Windows and macOS builds passed local ABI checks. The worldwide share of compatible physical devices remains unknown.</p>
+</section>
+<section>
+<h2>Training and search</h2>
+<p>Median elapsed times on one CPU. Each pair has its own scale. Shorter is faster.</p>
+<h3>258,211 proposals per run <b>19.95×</b></h3>
+<div class="bars">
+<span>Grouped</span><div class="track"><div class="fill" style="--w:100%"></div></div><b>8,317.5 ms</b>
+<span>Cached</span><div class="track"><div class="fill new" style="--w:5.014%"></div></div><b>417 ms</b>
+</div>
+<h3>65,536 order predictions <b>17.98×</b></h3>
+<div class="bars">
+<span>Interpreted</span><div class="track"><div class="fill" style="--w:100%"></div></div><b>12.016 ms</b>
+<span>Compiled</span><div class="track"><div class="fill new" style="--w:5.56%"></div></div><b>0.668 ms</b>
+</div>
+<h3>256 held-out searches <b>0.63% fewer probes</b></h3>
+<div class="bars">
+<span>Fixed order</span><div class="track"><div class="fill" style="--w:100%"></div></div><b>465.1 ms</b>
+<span>Learned</span><div class="track"><div class="fill new" style="--w:99.20%"></div></div><b>461.4 ms</b>
+</div>
+</section>
+<footer>Training excludes setup and uses six pairs. The cache cost 240 KiB of peak memory. Prediction uses eight pairs with every decision checked. Full search uses four rounds. Its small time difference is within run-to-run variation.</footer>
+</main>
+</body>
+</html>

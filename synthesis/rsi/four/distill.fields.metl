@@ -1,0 +1,7 @@
+  words active[16];
+  words matches[393216];
+  words cheapest[65536];
+  words choice[65536];
+  buf teacher[65536];
+  var activeCount;
+  var comparisons;

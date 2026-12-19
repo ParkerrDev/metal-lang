@@ -1,0 +1,1 @@
+spec(x,y,z,w)=out==bor(bit(x,y),bnot(bxor(z,w)))

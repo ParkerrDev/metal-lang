@@ -1,0 +1,54 @@
+# Read the timing tables appended to a deterministic training run.
+task {
+  words ns[24];
+  words reference[24];
+  proc fieldValue(x) { number(1,x); byte(1,32); return 0; }
+
+  proc report(kind) {
+    var n=0;
+    var i=0;
+    var wins=0;
+    var checksum=0;
+    var rows=len(timings_ns);
+    var width=128*audit_held[0];
+    if kind>=6 { rows=len(inference_ns); width=65536; }
+    while i<rows {
+      var v=0;
+      var time=0;
+      var check=0;
+      var id=0;
+      if kind<6 {
+        v=timings_variant[i]; time=timings_ns[i];
+        check=timings_checksum[i]; id=timings_trial_id[i];
+      } else {
+        v=6+inference_variant[i]; time=inference_ns[i];
+        check=inference_checksum[i]; id=inference_trial_id[i];
+      }
+      if v==kind {
+        if n==0 { checksum=check; }
+        if check!=checksum || id!=n || time<=0 { fail("invalid timing sample"); }
+        if kind==0 || kind==6 { reference[n]=time; }
+        if time<reference[n] { wins+=1; }
+        var j=n;
+        while j>0 && ns[j-1]>time { ns[j]=ns[j-1]; j-=1; }
+        ns[j]=time;
+        n+=1;
+      }
+      i+=1;
+    }
+    if (kind<6 && n!=12) || (kind>=6 && n!=24) { fail("missing sample"); }
+    fieldValue(kind); fieldValue(n); fieldValue(wins);
+    fieldValue(1000*ns[0]/width);
+    fieldValue(500*(ns[n/2-1]+ns[n/2])/width);
+    say(1000*ns[n-1]/width);
+    return 0;
+  }
+
+  proc main() {
+    say("table measurements { variant samples wins min_ps median_ps max_ps");
+    var i=0;
+    while i<8 { report(i); i+=1; }
+    say("}");
+    return 0;
+  }
+}

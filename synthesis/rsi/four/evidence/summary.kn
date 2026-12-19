@@ -1,0 +1,9 @@
+table control_summary { method validation_total wins_vs_learned ties losses
+0 62109880779 5 3 8
+1 61977366103 0 16 0
+2 62738550775 0 2 14
+3 62141374281 4 0 12
+}
+table symbolic_work { sweeps alternatives
+148 3657376
+}

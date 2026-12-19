@@ -1,0 +1,204 @@
+
+  proc cacheLoss() {
+    var code=0;
+    while code<64 {
+      fixed(code);
+      if orderOps[1]+orderOps[2]+orderOps[3]==6 && orderOps[1]!=orderOps[2] &&
+         orderOps[1]!=orderOps[3] && orderOps[2]!=orderOps[3] {
+        var f=0;
+        while f<256 {
+          if split[f]==1 || split[f]==2 {
+            lossByOrder[f*64+code]=replay(f,1);
+          }
+          f+=1;
+        }
+      }
+      code+=1;
+    }
+    return 0;
+  }
+
+  proc orders() {
+    var f=0;
+    while f<256 {
+      rank(f);
+      rankCode[f]=16*orderOps[1]+4*orderOps[2]+orderOps[3];
+      f+=1;
+    }
+    return 0;
+  }
+
+  # Feed the cost of the synthesized index back into the optimizer.
+  # The bandit keeps its estimates across rounds. Validation can roll
+  # back both parts of a proposal together, including the learned index.
+  proc refine() {
+    orders(); fitIndex();
+    priorPair=picked;
+    var f=0;
+    while f<256 { priorCode[f]=rankCode[f]; f+=1; }
+    indexedLoss=1;
+    method=7; seed=581; rng=seed;
+    var i=0;
+    while i<6 { pulls[i]=0; reward[i]=0; i+=1; }
+    edits=0; wins=0; probes=0;
+    say("table recursive { epoch pair_id oldtrain train olddev dev bytes accepted");
+    round=0;
+    while round<3 {
+      round+=1;
+      cacheLoss();
+      let old=evaluate(1,1);
+      let dev=evaluate(2,1);
+      let bytesOld=size();
+      let pair=picked;
+      i=0;
+      while i<32 { parent[i]=gene[i]; donor[i]=gene[i]; i+=1; }
+      if advance(round*128)>old { fail("training regressed"); }
+      orders(); fitIndex(); cacheLoss();
+      let next=evaluate(1,1);
+      let valid=evaluate(2,1);
+      let promote=accept(dev,valid,bytesOld,size());
+      column(round); column(picked); column(old); column(next);
+      column(dev); column(valid); column(size()); say(promote);
+      i=0;
+      while i<32 {
+        if promote==1 { bestGene[i]=gene[i]; } else { gene[i]=bestGene[i]; }
+        i+=1;
+      }
+      if promote==0 { picked=pair; indexStreams(pair); }
+    }
+    indexedLoss=0;
+    say("}");
+    say("table bandit { action attempts gain");
+    i=0;
+    while i<6 { column(i); column(pulls[i]); say(reward[i]); i+=1; }
+    say("}");
+    return 0;
+  }
+
+  # The compiler reads four 16-bit recipes per word and eight dictionary
+  # entries per word. Check every packed recipe in the consuming compiler.
+  proc emitBook() {
+    say("list certificate {");
+    var f=0;
+    while f<256 { say(16*cost[f]+binaryOps[f]); f+=1; }
+    say("}");
+    say("list dictionary {");
+    var i=0;
+    while i<64 {
+      var w=0u;
+      var j=0;
+      while j<8 { w=bor(w,shl(u64(signatures[i+j]),j*8)); j+=1; }
+      say(bitcast_i64(w));
+      i+=8;
+    }
+    say("}");
+    say("list recipes {");
+    i=0;
+    while i<256 {
+      var w=0u;
+      var j=0;
+      while j<4 { w=bor(w,shl(u64(choice[i+j]),j*16)); j+=1; }
+      say(bitcast_i64(w));
+      i+=4;
+    }
+    say("}");
+    return 0;
+  }
+
+  proc auditSearch() {
+    var fixedSum=0;
+    var learnedSum=0;
+    var indexedSum=0;
+    var hold=0;
+    say("table searches { mask dataset gates baseline neural index_only first_round hybrid diffusion prior_binary binary");
+    var f=0;
+    while f<256 {
+      if split[f]>0 {
+        fixed(fixedOrder);
+        let base=replay(f,0);
+        let indexedOnly=replay(f,1);
+        fixed(rankCode[f]);
+        let plain=replay(f,0);
+        let combined=replay(f,1);
+        fixed(priorCode[f]);
+        if priorPair!=picked { indexStreams(priorPair); }
+        let previous=replay(f,1);
+        if priorPair!=picked { indexStreams(picked); }
+        column(f); column(split[f]); column(cost[f]); column(base);
+        column(plain); column(indexedOnly); column(previous); column(combined);
+        fixed(conditional[f]); column(replay(f,0));
+        column(originalOps[f]); say(binaryOps[f]);
+        if split[f]==3 {
+          hold+=1; fixedSum+=base; learnedSum+=plain; indexedSum+=combined;
+        }
+      }
+      f+=1;
+    }
+    say("}");
+    say("table audit { held fixed learned combined candidates pair_id work tuning");
+    column(hold); column(fixedSum); column(learnedSum); column(indexedSum);
+    column(written); column(picked); column(totalWork); say(trials);
+    say("}");
+    if hold==0 || indexedSum*5>fixedSum*4 { fail("missed probe budget"); }
+    return 0;
+  }
+
+  proc benchmark() {
+    say("table timings { trial_id variant ns checksum");
+    var trialId=0;
+    while trialId<12 {
+      var j=0;
+      while j<6 {
+        let variant=(j+trialId)%6;
+        var checksum=0;
+        let t=now();
+        var iteration=0;
+        while iteration<128 {
+          var f=0;
+          while f<256 {
+            if split[f]==3 {
+              if variant==0 { fixed(fixedOrder); checksum+=replay(f,0); }
+              if variant==1 { rank(f); checksum+=replay(f,0); }
+              if variant==2 { infer(f); checksum+=replay(f,1); }
+              if variant==3 { checksum+=choice[f]; }
+              if variant==4 { rank(f); checksum+=replay(f,1); }
+              if variant==5 { fixed(fixedOrder); checksum+=replay(f,1); }
+            }
+            f+=1;
+          }
+          iteration+=1;
+        }
+        let elapsed=now()-t;
+        column(trialId); column(variant); column(elapsed); say(checksum);
+        j+=1;
+      }
+      trialId+=1;
+    }
+    say("}");
+    return 0;
+  }
+
+  proc main() {
+    if argc()==2 {
+      let n=arg(1,argbuf);
+      if !is(argbuf,n,"bench") { fail("expected bench or no argument"); }
+      timed=1;
+    } else { if argc()!=1 { return 64; } }
+    initial=now();
+    catalog(); certify(); features(); controls();
+    fitting=now();
+    train();
+    indexing=now();
+    refine(); reportModel(); distill(); verifyModel(); pack(); confirm(); specialize(); reduceOperands();
+    let finish=now();
+    diffusion(); auditSearch();
+    emitBook();
+    if timed==1 {
+      say("list phase_ns {");
+      column(fitting-initial); column(indexing-fitting); say(finish-indexing);
+      say("}");
+      benchmark(); timeInference();
+    }
+    return 0;
+  }
+}

@@ -1,0 +1,273 @@
+# Truth signatures use lane x + 2*y + 4*z. A bitwise instruction acts
+# independently on every lane. The five leaves have cost zero.
+fn accept(oldcost,newcost,oldsize,newsize) =
+  int(newcost<oldcost || (newcost==oldcost && newsize<oldsize))
+never regress(a,b,c,d) = accept(a,b,c,d)==1 && b>a
+law smaller(a,c,d) = accept(a,a,c,d)==1 == (d<c)
+
+task {
+  buf argbuf[256];
+  words cost[256];
+  words token[256];
+  words lhs[256];
+  words rhs[256];
+  words signatures[256];
+  words start[18];
+  var used;
+  var layers;
+  words split[256];
+  # Each layer has four streams. Record first hit positions for fast
+  # counterfactual training. Live searches actually replay the streams.
+  words count[64];
+  words first[1024];
+  words lower[16];
+  words stream[16384];
+  words offset[64];
+  var written;
+  words orderOps[4];
+  var rng;
+  # Eight neurons. Each gene has a 3-input Boolean activation and three
+  # signed output weights. Complement is cheap and always tried first.
+  words gene[32];
+  words parent[32];
+  words donor[32];
+  words frozen[32];
+  words bestGene[32];
+  words feature[65536];
+  words score[4];
+  words pulls[6];
+  words reward[6];
+  var fixedOrder;
+  var probes;
+  var seed;
+  var method;
+  var round;
+  var edits;
+  var wins;
+  var saved;
+  var bestDev;
+  var bestSize;
+  words leftStream[16384];
+  words rightStream[16384];
+  words bucket[16384];
+  words begin[256];
+  words slot[256];
+  words hist[8];
+  words folded[16];
+  words choice[256];
+  words binaryOps[256];
+  words originalOps[256];
+  words rankCode[256];
+  words ordinal[256];
+  var firstBit;
+  var secondBit;
+  var picked;
+  var lastHit;
+  var initial;
+  var fitting;
+  var indexing;
+  var trials;
+  words lossByOrder[16384];
+  words priorCode[256];
+  var indexedLoss;
+  var totalWork;
+  var priorPair;
+  var timed;
+  words votes[576];
+  words conditional[256];
+  words coefficient[8];
+  buf packed[16];
+  buf activations[2048];
+
+
+  proc now() {
+    try let t=monotonic() else { fail("clock failed"); }
+    return t;
+  }
+
+  short {
+    draw(a) rng=rng*48271%2147483647 rng%a
+  }
+
+  proc column(x) { number(1,x); byte(1,32); return 0; }
+
+  proc apply(op,a,b) {
+    if op==0 { return 255-a; }
+    if op==1 { return bit(a,b); }
+    if op==2 { return i64(bor(u64(a),u64(b))); }
+    if op==3 { return i64(bxor(u64(a),u64(b))); }
+    fail("invalid opcode");
+  }
+
+  proc add(f,d,op,a,b) {
+    if cost[f]>d {
+      cost[f]=d;
+      token[f]=op;
+      lhs[f]=a;
+      rhs[f]=b;
+      signatures[used]=f;
+      used+=1;
+    }
+    return 0;
+  }
+
+  proc recordHit(d,op,a,b) {
+    let f=apply(op,a,b);
+    let k=d*4+op;
+    stream[written]=f;
+    leftStream[written]=a; rightStream[written]=b;
+    written+=1;
+    count[k]=count[k]+1;
+    add(f,d,op,a,b);
+    if cost[f]==d && first[f*4+op]==0 { first[f*4+op]=count[k]; }
+    return 0;
+  }
+
+  # Freeze each layer in signature order, independently of the ranker.
+  proc layer(d) {
+    var op=0;
+    while op<4 {
+      offset[4*d+op]=written;
+      if op==0 {
+        var i=start[d-1];
+        while i<start[d] { recordHit(d,op,signatures[i],0); i+=1; }
+      } else {
+        var l=0;
+        while l*2<d {
+          let r=d-1-l;
+          var i=start[l];
+          while i<start[l+1] {
+            var j=start[r];
+            if l==r { j=i; }
+            while j<start[r+1] {
+              recordHit(d,op,signatures[i],signatures[j]);
+              j+=1;
+            }
+            i+=1;
+          }
+          l+=1;
+        }
+      }
+      op+=1;
+    }
+    var f=0;
+    var p=start[d];
+    while f<256 {
+      if cost[f]==d { signatures[p]=f; p+=1; }
+      f+=1;
+    }
+    if p!=used || p==start[d] { fail("incomplete layer"); }
+    start[d+1]=used;
+    lower[d+1]=written;
+    return 0;
+  }
+
+  # Hold out whole input permutation orbits. Irrelevant arguments cannot
+  # appear in a minimum tree and Metal rejects unused arguments.
+  proc partition(f) {
+    var least=f;
+    var a=1;
+    while a<=4 {
+      var b=1;
+      while b<=4 {
+        if a!=b {
+          let c=7-a-b;
+          var g=0;
+          var i=0;
+          while i<8 {
+            let j=bit(i,1)*a+bit(shr(i,1),1)*b+shr(i,2)*c;
+            g+=shl(bit(shr(f,j),1),i);
+            i+=1;
+          }
+          if bit(g,85)==bit(shr(g,1),85) { return 0; }
+          if g<least { least=g; }
+        }
+        b*=2;
+      }
+      a*=2;
+    }
+    let group=least*73%257%5;
+    if group==0 { return 3; }
+    if group==1 { return 2; }
+    return 1;
+  }
+
+  proc catalog() {
+    var f=0;
+    while f<256 {
+      cost[f]=99;
+      split[f]=partition(f);
+      f+=1;
+    }
+    add(0,0,4,0,0);
+    add(170,0,5,0,0);
+    add(204,0,6,0,0);
+    add(240,0,7,0,0);
+    add(255,0,8,0,0);
+    start[1]=used;
+    while used<256 && layers<14 {
+      layers+=1;
+      layer(layers);
+    }
+    if used!=256 { fail("incomplete closure"); }
+    var i=0;
+    while i<256 { ordinal[signatures[i]]=i; i+=1; }
+    return 0;
+  }
+
+  # Independent lower bound certificate. No constructor applied to
+  # minimum subtrees may improve a claimed cost. Check every ordered pair.
+  proc certify() {
+    var a=0;
+    var total=0;
+    while a<256 {
+      if split[a]>0 { total+=1; }
+      if cost[255-a]>cost[a]+1 { fail("shorter complement"); }
+      var b=0;
+      while b<256 {
+        let bound=cost[a]+cost[b]+1;
+        if cost[bit(a,b)]>bound || cost[i64(bor(u64(a),u64(b)))]>bound || cost[i64(bxor(u64(a),u64(b)))]>bound {
+          fail("shorter binary tree");
+        }
+        b+=1;
+      }
+      if cost[a]>0 {
+        let op=token[a];
+        let l=lhs[a];
+        let r=rhs[a];
+        if apply(op,l,r)!=a || cost[l]+cost[r]+1!=cost[a] { fail("invalid witness"); }
+      }
+      a+=1;
+    }
+    if total!=218 { fail("incorrect domain"); }
+    return 0;
+  }
+
+  proc charge(f) {
+    let d=cost[f];
+    var n=lower[d];
+    var i=0;
+    while i<4 {
+      let op=orderOps[i];
+      let p=first[f*4+op];
+      if p>0 { return n+p; }
+      n+=count[d*4+op];
+      i+=1;
+    }
+    fail("no derivation");
+  }
+
+  proc sortScores() {
+    orderOps[0]=0;
+    var i=1;
+    while i<4 {
+      var j=i;
+      while j>1 && score[i]>score[orderOps[j-1]] {
+        orderOps[j]=orderOps[j-1];
+        j-=1;
+      }
+      orderOps[j]=i;
+      i+=1;
+    }
+    return 0;
+  }

@@ -1,0 +1,127 @@
+  short {
+    draw(a) rng=rng*48271%2147483647 rng%a
+  }
+
+  proc selectEdit(uniform) {
+    if stepNo<5 { return stepNo; }
+    if uniform==1 { return draw(5); }
+    if draw(4)==0 { return draw(5); }
+    var best=0;
+    var i=1;
+    while i<5 {
+      if gain[i]/(trials[i]+1)>gain[best]/(trials[best]+1) { best=i; }
+      i+=1;
+    }
+    return best;
+  }
+
+  proc propose(action) {
+    var i=0;
+    while i<16 { child[i]=parent[i]; i+=1; }
+    let a=draw(16);
+    let b=draw(16);
+    let t=parent[a];
+    if action==0 { child[a]=256+draw(1536); }
+    if action==1 { child[a]=0; }
+    if action==2 { child[a]=parent[b]; child[b]=t; }
+    if action==3 { child[a]=256*(1+draw(6))+bit(t,255); }
+    if action==4 { child[a]=256*(t/256)+8*draw(32)+bit(t,7); if t==0 { child[a]=child[a]+256; } }
+    if action==2 { return 1792*a+1+b; }
+    return 1792*a+child[a];
+  }
+
+  proc snapshot(ms) {
+    fieldValue(ms); fieldValue(stepNo); fieldValue(improvements); fieldValue(promotions);
+    fieldValue(training); fieldValue(validation); fieldValue(fallback); fieldValue(rng);
+    var i=0;
+    while i<5 { fieldValue(trials[i]); fieldValue(gain[i]); i+=1; }
+    i=0;
+    while i<16 { fieldValue(parent[i]); i+=1; }
+    i=0;
+    while i<15 { fieldValue(champion[i]); i+=1; }
+    say(champion[15]);
+    return 0;
+  }
+
+  proc main() {
+    if argc()<3 || argc()>5 { fail("expected seconds, seed (0 resumes stdin), optional edits and raw, grouped, stable or uniform"); }
+    let seconds=arg.i64(args,1);
+    rng=arg.i64(args,2);
+    if seconds<1 || seconds>1800 || rng<0 || rng>=2147483647 { fail("invalid budget or seed"); }
+    partition(); catalog(); prepare();
+    var stable=0;
+    var uniform=0;
+    var cache=1;
+    if argc()==5 {
+      let n=arg(4,args);
+      if is(args,n,"stable") { stable=1; }
+      if is(args,n,"uniform") { uniform=1; }
+      if is(args,n,"raw") || is(args,n,"grouped") { cache=0; }
+      if stable+uniform==0 && cache==1 { fail("unknown training mode"); }
+      if !is(args,n,"raw") { compressRows(); }
+    }
+    else { compressRows(); }
+    training=evaluate(1); validation=evaluate(2);
+    if training!=totals[fallback] { fail("wrong initial score"); }
+    if rng==0 { readLog(); }
+    var budget=10000000;
+    if argc()>=4 {
+      let extra=arg.i64(args,3);
+      if extra<1 || extra>budget-stepNo { fail("invalid edit budget"); }
+      budget=stepNo+extra;
+    }
+    fieldValue(trainRows); fieldValue(validRows); fieldValue(reserved[0]); fieldValue(rule[1]);
+    fieldValue(layers); say(constructors);
+    snapshot(duration);
+    let begin=tick();
+    var next=1000;
+    var elapsed=0;
+    # Feedback changes the proposal distribution. The set of possible
+    # children stays the same until the parent changes.
+    var cached=0;
+    var sinceChange=0;
+    while elapsed<seconds*1000 && stepNo<budget {
+      # Small runs scan directly. A long streak of rejections amortizes
+      # the price table. Stability mode needs it at every new parent.
+      if cached==0 && cache==1 && (stable==1 || sinceChange>=512) {
+        var i=0;
+        while i<16 { child[i]=parent[i]; i+=1; }
+        let better=sweep();
+        cached=1;
+        elapsed=(tick()-begin)/1000000;
+        if (stable==1 && better==0) || elapsed>=seconds*1000 {
+          snapshot(duration+elapsed);
+          return 0;
+        }
+      }
+      let action=selectEdit(uniform);
+      let key=propose(action);
+      var loss=0;
+      if cached==1 { loss=editCost[key]; } else { loss=evaluate(1); }
+      trials[action]=trials[action]+1;
+      sinceChange+=1;
+      if loss<training {
+        if cached==1 && loss!=rawLoss(1) { fail("unverified edit price"); }
+        cached=0; sinceChange=0;
+        gain[action]=gain[action]+training-loss;
+        training=loss; improvements+=1;
+        var i=0;
+        while i<16 { parent[i]=child[i]; i+=1; }
+        let dev=evaluate(2);
+        if dev<validation {
+          validation=dev; promotions+=1;
+          i=0;
+          while i<16 { champion[i]=child[i]; i+=1; }
+        }
+      }
+      stepNo+=1;
+      elapsed=(tick()-begin)/1000000;
+      if elapsed>=next {
+        snapshot(duration+elapsed);
+        if next<10000 { next*=2; } else { next+=15000; }
+      }
+    }
+    snapshot(duration+elapsed);
+    return 0;
+  }
+}

@@ -1,0 +1,2 @@
+task {
+  buf decisions[65536];

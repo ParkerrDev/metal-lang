@@ -1,0 +1,3 @@
+  short {
+    compiledOrder(a) b=ones(a) if b<=4 return 27 if b<=6 return 54 if ones(a%32768)<=9 return 57 if ones(bit(a,32769))<=0 return 57 45
+  }

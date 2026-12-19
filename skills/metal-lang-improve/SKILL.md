@@ -94,3 +94,14 @@ python3 "$skill_dir/scripts/report.py" --key "$key" --title "$title" \
 For a draft PR add `--head "$owner:$branch" --tested "$tested_sha"` to the same command. The helper expects a pushed branch in the owner's `metal` repository. After review, **add `--publish` automatically for authorized contributions**. The helper checks master, the PR branch when present, and matching keys or titles across issues and PRs before a single submission. Semantic duplicate checks still belong to the agent. If master moved, recheck against the new revision. Keep publication errors separate from the local outcome.
 
 Finish with the downstream result, evidence for the change, fallback, and the issue, PR, existing link or private draft. Feed accepted behavior into the next project run and keep its regression case.
+
+## Measure a compiler or syntax change
+
+On a checkout containing `evaluation/assurance`, run `make rsi-assurance`
+for paired positive and negative checks, target reproducibility and resumed
+training. Run `make rsi-proof` for the Lean lemmas and their negative controls.
+Report unresolved obligations separately. For syntax changes use `make
+rsi-syntax` to compare original and expanded inputs under identical flags.
+Keep source tokens, byte entropy, compilation time, emitted bytes, execution
+time and peak memory separate. Require a regression case before attributing
+a speedup to syntax.

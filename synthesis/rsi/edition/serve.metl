@@ -1,0 +1,10 @@
+  proc main() {
+    var f=0;
+    while f<65536 {
+      decisions[f]=decide(f);
+      f+=1;
+    }
+    write(1,decisions,0,65536);
+    return 0;
+  }
+}

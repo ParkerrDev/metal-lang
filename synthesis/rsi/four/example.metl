@@ -1,0 +1,2 @@
+# A switch between two word expressions that share a common term.
+fn main(x,y,z,w)=bor(bit(w,bor(bit(x,y),z)),bit(bnot(w),bor(bit(x,y),bnot(z))))

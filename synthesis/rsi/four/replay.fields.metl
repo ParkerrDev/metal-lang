@@ -1,0 +1,12 @@
+# Independent, unindexed search. Rebuild the reachable layers from the
+# six leaves for each query. Only consult the audit after both runs.
+task {
+  buf depth[65536];
+  words reached[65536];
+  words start[11];
+  words probes[2];
+  words count[2];
+  var tests;
+  var query;
+  words elapsed[2];
+  words totals[2];

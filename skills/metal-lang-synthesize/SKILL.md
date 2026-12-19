@@ -74,3 +74,14 @@ The runner owns the output path under `build/`. It defaults to 120 seconds. Insp
 - For `shape`, keep the recipe and any generator. Regenerate the OBJ with `./metal synth mesh` and compare its bytes. Check the mesh under separate conditions. Compare against a matched random search and state exactly which performance metric the evaluator models. Reserve physical performance claims for validated measurements.
 - Recheck the actual integration against the original tests and fresh cases, including overflow and boundary behavior. A translation to another language needs its own checks. Keep the incumbent on ties or failed checks.
 - Stop competing jobs before timing. Report the revision, seed, budget, attempts, baseline, measured change, proof and test outcomes, and remaining gaps. If asked to leave work running, give the job path, time limit and stop command. Otherwise collect the result or stop the job before finishing.
+
+## Reproduce a learned optimization
+
+For the bitwise experiments in `synthesis/rsi` run `make rsi-four-test`
+before comparing search orders. `make rsi-specialize rsi-targets` checks
+a generated short predictor against the interpreter over 65,536 signatures.
+Use `make rsi-paired rsi-seeds` for fixed-work comparisons. Preserve the
+seed, edit budget, data split and all non-time checkpoint fields. Invalidate
+any cached prices when a parent changes. Compare unindexed search costs,
+deployment size and inference time separately. Only claim minimum cost
+for the grammar and cost function whose lower bounds were checked.

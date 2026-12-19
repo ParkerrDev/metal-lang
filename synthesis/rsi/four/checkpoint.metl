@@ -1,0 +1,76 @@
+  proc parseRow(n) {
+    var i=0;
+    var j=0;
+    while i<n {
+      let end=findbyte(line,i,n-i,32);
+      try let x=parse64(line,i,end-i) else { fail("bad checkpoint field"); }
+      if x<0 || j>=50 { fail("bad field range"); }
+      fields[j]=x;
+      i=end+1; j+=1;
+    }
+    return j;
+  }
+
+  proc restore(n) {
+    let width=parseRow(n);
+    if evaluated==0 {
+      if width!=6 || fields[0]!=trainRows || fields[1]!=validRows || fields[2]!=reserved[0] ||
+         fields[3]!=rule[1] || fields[4]!=layers || fields[5]!=constructors { fail("unmatched run"); }
+    } else {
+      if width!=50 || fields[6]!=fallback || fields[0]<duration || fields[1]<finalSteps {
+        fail("invalid checkpoint");
+      }
+      if evaluated>1 && (fields[4]>training || fields[5]>validation ||
+         fields[2]<improvements || fields[3]<promotions) { fail("non-monotone checkpoint"); }
+      duration=fields[0]; finalSteps=fields[1];
+      training=fields[4]; validation=fields[5];
+      var i=0;
+      while i<16 {
+        let a=fields[18+i];
+        let b=fields[34+i];
+        if (a!=0 && a<256) || a>=1792 || (b!=0 && b<256) || b>=1792 { fail("invalid token"); }
+        parent[i]=a; champion[i]=b;
+        i+=1;
+      }
+      var count=0;
+      var saved=0;
+      i=0;
+      while i<5 {
+        if fields[8+2*i]<trials[i] || fields[9+2*i]<gain[i] { fail("decreasing edit counters"); }
+        trials[i]=fields[8+2*i]; gain[i]=fields[9+2*i];
+        saved+=gain[i];
+        count+=trials[i]; i+=1;
+      }
+      if saved+training!=totals[fallback] || count!=finalSteps || finalSteps>10000000 || fields[7]<=0 || fields[7]>=2147483647 ||
+         fields[3]>fields[2] || fields[2]>finalSteps { fail("invalid optimizer counters"); }
+      stepNo=fields[1]; improvements=fields[2]; promotions=fields[3]; rng=fields[7];
+    }
+    evaluated+=1;
+    return 0;
+  }
+
+  proc readLog() {
+    var n=0;
+    var got=read(0,line,0,len(line));
+    while got>0 && evaluated<4096 {
+      n+=got;
+      var pos=findbyte(line,0,n,10);
+      while pos<n {
+        restore(pos);
+        n-=pos+1;
+        copybytes(line,0,line,pos+1,n);
+        pos=findbyte(line,0,n,10);
+      }
+      if n==len(line) { fail("checkpoint too long"); }
+      got=read(0,line,n,len(line)-n);
+    }
+    if evaluated<2 || evaluated>=4096 || n!=0 { fail("incomplete log"); }
+    var i=0;
+    while i<16 { child[i]=parent[i]; i+=1; }
+    if training!=evaluate(1) || training!=rawLoss(1) { fail("wrong training cost"); }
+    i=0;
+    while i<16 { child[i]=champion[i]; i+=1; }
+    if validation!=evaluate(2) || validation!=rawLoss(2) { fail("wrong validation cost"); }
+    return 0;
+  }
+

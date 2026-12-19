@@ -1,0 +1,21 @@
+task {
+  short {
+    clamp(a) if a<0 return 0 if a>100 return 100 a
+    distance(a,b) if a<b return b-a a-b
+  }
+
+  proc main() {
+    var sum=0;
+    var i=0;
+    try let start=monotonic() else { fail("clock"); }
+    while i<4194304 {
+      sum+=distance(clamp(i%256-64),50);
+      i+=1;
+    }
+    try let end=monotonic() else { fail("clock"); }
+    # Each 256 inputs contain 101 values in range and 155 outside.
+    if sum!=16384*(2550+155*50) { fail("incorrect sum"); }
+    say(end-start);
+    return 0;
+  }
+}

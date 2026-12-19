@@ -81,6 +81,10 @@ proofs: kern
 
 verify: test mutation select-test pq-test machine-proof micro-test order-test names-test tail-test raw-ports-test quorum-test spec-test list-test table-test geometry-test synth-test
 
+ifneq ($(filter rsi rsi-% build/rsi-% build/metal-rsi,$(MAKECMDGOALS)),)
+include synthesis/rsi/Makefile
+endif
+
 .PHONY: synth-test
 synth-test: kern kern-cross
 	python3 -B tests/synth_launcher.py

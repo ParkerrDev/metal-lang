@@ -1,0 +1,406 @@
+  proc features() {
+    # Inputs to each activation: output bit, output at the adjacent
+    # cube vertex and majority of the three input bits. Sum over all
+    # directed edges. This representation is invariant to renaming.
+    var f=0;
+    while f<256 {
+      var i=0;
+      while i<8 {
+        var j=1;
+        while j<=4 {
+          let other=apply(3,i,j);
+          let vote=majority(bit(i,1),bit(shr(i,1),1),shr(i,2));
+          let k=bit(shr(f,i),1)+2*bit(shr(f,other),1)+4*vote;
+          let at=f*256+shl(1,k);
+          feature[at]=feature[at]+1;
+          j*=2;
+        }
+        i+=1;
+      }
+      var mask=1;
+      while mask<256 {
+        let rest=bit(mask,mask-1);
+        if rest>0 {
+          feature[f*256+mask]=feature[f*256+rest]+feature[f*256+mask-rest];
+        }
+        mask+=1;
+      }
+      f+=1;
+    }
+    return 0;
+  }
+
+  proc rank(f) {
+    score[1]=0; score[2]=0; score[3]=0;
+    var i=0;
+    while i<32 {
+      if gene[i]!=0 {
+        let v=feature[256*f+gene[i]];
+        score[1]=score[1]+v*gene[i+1];
+        score[2]=score[2]+v*gene[i+2];
+        score[3]=score[3]+v*gene[i+3];
+      }
+      i+=4;
+    }
+    return sortScores();
+  }
+
+  short {
+    fixed(a) b=a c=4 while c>0 { c-=1 orderOps[c]=b%4 b/=4 } 0
+  }
+
+  proc evaluate(group,learned) {
+    var f=0;
+    var total=0;
+    while f<256 {
+      if split[f]==group {
+        if learned==1 { rank(f); }
+        if indexedLoss==0 { total+=charge(f); } else {
+          total+=lossByOrder[f*64+16*orderOps[1]+4*orderOps[2]+orderOps[3]];
+        }
+      }
+      f+=1;
+    }
+    if group==1 { totalWork+=total; }
+    return total;
+  }
+
+  proc controls() {
+    var low=99999999;
+    var code=0;
+    while code<256 {
+      fixed(code);
+      var mask=0;
+      var i=0;
+      while i<4 { mask+=shl(1,orderOps[i]); i+=1; }
+      if mask==15 {
+        let n=evaluate(1,0);
+        if n<low { low=n; fixedOrder=code; }
+      }
+      code+=1;
+    }
+    return 0;
+  }
+
+  # Serialized size under a four-byte gene encoding.
+  short {
+    size() a=0 b=0 while b<32 { if gene[b]!=0 a+=4 b+=4 } a
+  }
+
+  proc reset() {
+    var i=0;
+    while i<32 {
+      var v=draw(15)-7;
+      if i%4==0 { v=1+draw(255); }
+      parent[i]=v;
+      donor[i]=v;
+      frozen[i]=v;
+      gene[i]=v;
+      i+=1;
+    }
+    i=0;
+    while i<6 { pulls[i]=0; reward[i]=0; i+=1; }
+    wins=0; edits=0;
+    return 0;
+  }
+
+  # A second online model predicts gain per trial from edit history.
+  # Periodic exploration keeps rare edits eligible after the parent changes.
+  proc choose() {
+    if method==1 { return 1; }
+    if method==2 { return 0; }
+    if method==3 { return draw(6); }
+    if method==4 { return draw(3); }
+    if method==5 { return draw(6); }
+    if method==6 { return 5; }
+    if edits<6 { return edits; }
+    if draw(4)==0 { return draw(6); }
+    var i=0;
+    var best=0;
+    var high=-1;
+    while i<6 {
+      let estimate=reward[i]*1024/(pulls[i]+1);
+      if estimate>high { best=i; high=estimate; }
+      i+=1;
+    }
+    return best;
+  }
+
+  proc mutate(action) {
+    var i=0;
+    while i<32 {
+      gene[i]=parent[i];
+      if method==3 { gene[i]=frozen[i]; }
+      i+=1;
+    }
+    let k=4*draw(8);
+    let w=k+1+draw(3);
+    if action==0 { gene[w]=draw(31)-15; }
+    if action==1 { gene[k]=0; }
+    if action==2 { gene[k]=apply(3,gene[k],shl(1,draw(8))); }
+    if action==3 {
+      i=0;
+      let src=draw(8)*4;
+      while i<4 { gene[k+i]=donor[src+i]; i+=1; }
+    }
+    if action==4 { gene[k]=1+draw(255); gene[w]=draw(31)-15; }
+    if action==5 {
+      # Discrete corruption followed by a local reconstruction step.
+      # Use the best neighbor from training, charging all eight trials.
+      let noisy=apply(3,gene[k],1+draw(255));
+      var best=noisy;
+      var low=99999999;
+      i=0;
+      while i<8 {
+        gene[k]=apply(3,noisy,shl(1,i));
+        let n=evaluate(1,1);
+        probes+=1;
+        if n<low { best=gene[k]; low=n; }
+        i+=1;
+      }
+      gene[k]=best;
+      return low;
+    }
+    probes+=1;
+    return evaluate(1,1);
+  }
+
+  proc advance(limit) {
+    var loss=evaluate(1,1);
+    var bytesNow=size();
+    while probes<limit {
+      var act=choose();
+      if act==5 && limit-probes<8 { act=0; }
+      let trial=mutate(act);
+      let bytesNext=size();
+      pulls[act]=pulls[act]+1;
+      if accept(loss,trial,bytesNow,bytesNext)==1 {
+        reward[act]=reward[act]+loss-trial+1;
+        loss=trial;
+        bytesNow=bytesNext;
+        wins+=1;
+        var i=0;
+        while i<32 {
+          if method!=3 { donor[i]=parent[i]; }
+          parent[i]=gene[i]; i+=1;
+        }
+      }
+      edits+=1;
+    }
+    var i=0;
+    while i<32 { gene[i]=parent[i]; i+=1; }
+    return loss;
+  }
+
+  proc checkpoint(loss) {
+    let dev=evaluate(2,1);
+    let bytesNow=size();
+    column(method); column(seed); column(round); column(probes);
+    column(edits); column(wins); column(loss); column(dev); say(bytesNow);
+    if accept(bestDev,dev,bestSize,bytesNow)==1 {
+      bestDev=dev; bestSize=bytesNow;
+      var i=0;
+      while i<32 { bestGene[i]=gene[i]; i+=1; }
+      saved=method*100000+seed*10+round;
+    }
+    return 0;
+  }
+
+  proc train() {
+    bestDev=99999999;
+    say("table history { method seed epoch evaluations edits accepted train validation bytes");
+    method=1;
+    while method<=7 {
+      var run=0;
+      while run<3 {
+        seed=17;
+        if run==1 { seed=43; }
+        if run==2 { seed=97; }
+        rng=seed;
+        reset();
+        probes=0; round=0;
+        checkpoint(evaluate(1,1));
+        while round<3 {
+          round+=1;
+          checkpoint(advance(round*128));
+        }
+        run+=1;
+      }
+      method+=1;
+    }
+    say("}");
+    var i=0;
+    while i<32 { gene[i]=bestGene[i]; i+=1; }
+    say("table policy { method seed epoch order");
+    column(saved/100000); column(saved%100000/10); column(saved%10); say(fixedOrder);
+    say("}");
+    return 0;
+  }
+
+  proc reportModel() {
+    say("table compact { lut and_weight or_weight xor_weight");
+    var i=0;
+    while i<32 {
+      if gene[i]!=0 {
+        column(gene[i]); column(gene[i+1]); column(gene[i+2]); say(gene[i+3]);
+      }
+      i+=4;
+    }
+    say("}");
+    return 0;
+  }
+
+  # The last layer is linear. Distribute each output weight over the
+  # active truth rows, then subtract the XOR logit from all three.
+  proc distill() {
+    var k=0;
+    while k<8 {
+      var i=0;
+      while i<32 {
+        if bit(gene[i],shl(1,k))!=0 {
+          folded[k]=folded[k]+gene[i+1]-gene[i+3];
+          folded[k+8]=folded[k+8]+gene[i+2]-gene[i+3];
+        }
+        i+=4;
+      }
+      k+=1;
+    }
+    say("table weights { row a b");
+    k=0;
+    while k<8 {
+      column(k); column(folded[k]); say(folded[k+8]);
+      k+=1;
+    }
+    say("}");
+    return 0;
+  }
+
+  proc compressed(f) {
+    var a=0;
+    var b=0;
+    var k=0;
+    while k<8 {
+      let v=feature[256*f+shl(1,k)];
+      a+=v*folded[k];
+      b+=v*folded[8+k];
+      k+=1;
+    }
+    score[1]=a; score[2]=b; score[3]=0;
+    sortScores();
+    return 0;
+  }
+
+  proc verifyModel() {
+    var f=0;
+    while f<256 {
+      rank(f);
+      let a=score[1]-score[3];
+      let b=score[2]-score[3];
+      let code=16*orderOps[1]+4*orderOps[2]+orderOps[3];
+      compressed(f);
+      if score[1]!=a || score[2]!=b || code!=16*orderOps[1]+4*orderOps[2]+orderOps[3] {
+        fail("distillation changed logits or order");
+      }
+      rankCode[f]=code;
+      f+=1;
+    }
+    return 0;
+  }
+
+  short {
+    bucketId(a) bit(shr(a,firstBit),1)+2*bit(shr(a,secondBit),1)
+  }
+
+  # Stable partition each operator stream without changing within-bin order.
+  proc indexStreams(pair) {
+    firstBit=pair/8; secondBit=pair%8;
+    var k=4;
+    while k<4*(layers+1) {
+      var n=0;
+      while n<4 { hist[n]=0; n+=1; }
+      let end=offset[k]+count[k];
+      var i=offset[k];
+      while i<end {
+        let id=bucketId(stream[i]);
+        hist[id]=hist[id]+1;
+        i+=1;
+      }
+      n=0;
+      i=offset[k];
+      while n<4 {
+        begin[k*4+n]=i;
+        slot[k*4+n]=i;
+        i+=hist[n];
+        n+=1;
+      }
+      i=offset[k];
+      while i<end {
+        let p=k*4+bucketId(stream[i]);
+        bucket[slot[p]]=i;
+        slot[p]=slot[p]+1;
+        i+=1;
+      }
+      k+=1;
+    }
+    return 0;
+  }
+
+  proc replay(f,indexed) {
+    var d=1;
+    var n=0;
+    let id=bucketId(f);
+    while d<=layers {
+      var i=0;
+      while i<4 {
+        let k=d*4+orderOps[i];
+        if indexed==1 {
+          let p=k*4+id;
+          var j=begin[p];
+          while j<slot[p] {
+            n+=1;
+            let h=bucket[j];
+            if stream[h]==f { lastHit=h; return n; }
+            j+=1;
+          }
+        } else {
+          var j=offset[k];
+          let end=j+count[k];
+          while j<end {
+            n+=1;
+            if stream[j]==f { lastHit=j; return n; }
+            j+=1;
+          }
+        }
+        i+=1;
+      }
+      d+=1;
+    }
+    fail("no live hit");
+  }
+
+  proc fitIndex() {
+    var best=99999999;
+    var a=0;
+    while a<7 {
+      var b=a+1;
+      while b<8 {
+        indexStreams(a*8+b);
+        var loss=0;
+        var f=0;
+        while f<256 {
+          if split[f]==1 {
+            fixed(rankCode[f]);
+            loss+=replay(f,1);
+          }
+          f+=1;
+        }
+        trials+=loss;
+        if loss<best { best=loss; picked=8*a+b; }
+        b+=1;
+      }
+      a+=1;
+    }
+    indexStreams(picked);
+    return 0;
+  }
+

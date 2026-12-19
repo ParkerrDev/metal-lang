@@ -1,0 +1,10 @@
+  words fields[50];
+  buf line[1024];
+  var duration;
+  var finalSteps;
+  var evaluated;
+  words keySlot[8192];
+  words example[8192];
+  words grouped[49152];
+  words bounds[4];
+  var compressed;

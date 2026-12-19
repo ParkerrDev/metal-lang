@@ -1,0 +1,11 @@
+table distillation { inputs states before after original_tests optimized_tests default_order
+65536 4096 12 5 371501 197503 5
+}
+list compact_policy {
+5
+288
+1328
+1613
+1537
+1170
+}

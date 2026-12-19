@@ -1,0 +1,3 @@
+task {
+  words elapsed[2];
+  words totals[2];

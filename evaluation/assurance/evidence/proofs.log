@@ -1,0 +1,34 @@
+test_bridge_instruction_bits (__main__.Desktop.test_bridge_instruction_bits) ... ok
+test_cli_boundaries (__main__.Desktop.test_cli_boundaries) ... ok
+test_failed_releases_preserve_artifact_and_inputs (__main__.Desktop.test_failed_releases_preserve_artifact_and_inputs) ... ok
+test_linked_certificate (__main__.Desktop.test_linked_certificate) ... ok
+test_module_audit (__main__.Desktop.test_module_audit) ... ok
+test_module_requires_pure_spec_build (__main__.Desktop.test_module_requires_pure_spec_build) ... ok
+test_monitored_release (__main__.Desktop.test_monitored_release) ... ok
+test_profile_release_parity (__main__.Desktop.test_profile_release_parity) ... ok
+test_published_bridge_proofs (__main__.Desktop.test_published_bridge_proofs) ... ok
+test_query_table_and_list_release_parity (__main__.Desktop.test_query_table_and_list_release_parity) ... ok
+test_release_formats_and_repeatability (__main__.Desktop.test_release_formats_and_repeatability) ... ok
+test_replayed_images (__main__.Desktop.test_replayed_images) ... ok
+test_unsupported_word_proof_preserves_destination (__main__.Desktop.test_unsupported_word_proof_preserves_destination) ... ok
+test_windows_command_line (__main__.Desktop.test_windows_command_line) ... ok
+test_word_proof_branch_release (__main__.Desktop.test_word_proof_branch_release) ... ok
+test_word_proof_prediction_release (__main__.Desktop.test_word_proof_prediction_release) ... ok
+test_word_proof_release (__main__.Desktop.test_word_proof_release) ... ok
+test_wrong_linked_call_preserves_output (__main__.Desktop.test_wrong_linked_call_preserves_output) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 194.124s
+
+OK
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 35.721s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 2.556s
+
+OK
+Passed

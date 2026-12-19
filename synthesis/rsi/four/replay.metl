@@ -1,0 +1,111 @@
+  proc scan(d,op) {
+    if op==0 {
+      var i=start[d-1];
+      while i<start[d] {
+        let f=65535-reached[i];
+        tests+=1;
+        if f==query { return 1; }
+        if depth[f]==0 { depth[f]=d+1; }
+        i+=1;
+      }
+      return 0;
+    }
+    var l=0;
+    while l<d-l {
+      let r=d-l-1;
+      var i=start[l];
+      while i<start[l+1] {
+        var j=start[r];
+        if l==r { j=i+1; }
+        let a=reached[i];
+        while j<start[r+1] {
+          let b=reached[j];
+          var f=bit(a,b);
+          if op==2 { f=i64(bor(u64(a),u64(b))); }
+          if op==3 { f=i64(bxor(u64(a),u64(b))); }
+          tests+=1;
+          if f==query { return 1; }
+          if depth[f]==0 { depth[f]=d+1; }
+          j+=1;
+        }
+        i+=1;
+      }
+      l+=1;
+    }
+    return 0;
+  }
+
+  proc search(code) {
+    tests=0;
+    var i=0;
+    while i<65536 { depth[i]=0; i+=1; }
+    reached[0]=0; reached[1]=43690; reached[2]=52428;
+    reached[3]=61680; reached[4]=65280; reached[5]=65535;
+    i=0;
+    while i<6 { depth[reached[i]]=1; i+=1; }
+    start[1]=6;
+    var d=1;
+    while d<=9 {
+      var shift=6;
+      while shift>=0 {
+        if scan(d,bit(shr(code,shift),3))==1 { return d; }
+        shift-=2;
+      }
+      var n=start[d];
+      i=0;
+      while i<65536 {
+        if depth[i]==d+1 { reached[n]=i; n+=1; }
+        i+=1;
+      }
+      start[d+1]=n;
+      d+=1;
+    }
+    fail("missing tree");
+  }
+
+  proc tick() {
+    try let t=monotonic() else { fail("clock"); }
+    return t;
+  }
+
+  proc main() {
+    if len(panel_signature)!=256 || len(expected_signature)!=256 { fail("incomplete panel"); }
+    orders[0]=27; orders[1]=30; orders[2]=39;
+    orders[3]=45; orders[4]=54; orders[5]=57;
+    var f=0;
+    while f<65536 {
+      if compiledOrder(f)!=predictOrder(f) { fail("changed policy"); }
+      f+=1;
+    }
+    say("table replay { round fixed learned fixed_ns learned_ns");
+    var round=0;
+    while round<4 {
+      totals[0]=0; totals[1]=0;
+      elapsed[0]=0; elapsed[1]=0;
+      var i=0;
+      while i<256 {
+        query=panel_signature[i];
+        var j=0;
+        while j<2 {
+          let m=(round+i+j)%2;
+          let begin=tick();
+          var code=orders[compact_policy[0]];
+          if m==1 { code=compiledOrder(query); }
+          count[m]=search(code);
+          elapsed[m]=elapsed[m]+tick()-begin;
+          probes[m]=tests; totals[m]=totals[m]+tests;
+          j+=1;
+        }
+        if query!=expected_signature[i] || count[0]!=panel_ops[i] || count[1]!=panel_ops[i] ||
+           probes[0]!=expected_control[i] || probes[1]!=expected_evolved[i] { fail("search mismatch"); }
+        i+=1;
+      }
+      number(1,round); byte(1,32);
+      number(1,totals[0]); byte(1,32); number(1,totals[1]); byte(1,32);
+      number(1,elapsed[0]); byte(1,32); say(elapsed[1]);
+      round+=1;
+    }
+    say("}");
+    return 0;
+  }
+}

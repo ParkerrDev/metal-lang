@@ -1,0 +1,3 @@
+  proc decide(f) {
+    return compiledOrder(f);
+  }
