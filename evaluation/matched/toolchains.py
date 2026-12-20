@@ -86,7 +86,8 @@ def files(lang, edition=None):
         return files("AWK")
     if lang == "Metal" and (edition is None or edition >= SHORT):
         return {"Suite.kn": source(lang)}
-    if lang == "Omega" and edition is not None and edition >= OMEGA_UPDATE:
+    if lang == "Omega":
+        # Editions 5 to 8 measured the linear dispatch, later ones search in halves.
         return {"Suite.om": omega.source(edition=edition)}
     if lang not in ADDED:
         return original.files(lang)
@@ -168,7 +169,7 @@ def build(root, lang, edition=None):
         return info, cmd
     if lang in FUNCTIONAL or lang in NATIVE:
         native = NATIVE.get(lang)
-        if lang == "Omega" and edition is not None:
+        if lang == "Omega":
             info["version"] = omega.build(d, edition=edition)
         else:
             info["version"] = native.build(d) if native else functional_build.build(lang, d)

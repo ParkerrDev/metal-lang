@@ -416,17 +416,18 @@ def binary_dispatch(low=0, high=None):
 
 
 def source(edition=None):
-    pick = binary_dispatch() if edition is not None and edition >= OMEGA_UPDATE else dispatch()
+    # Like Metal's short procedures, no edition means the current one.
+    pick = binary_dispatch() if edition is None or edition >= OMEGA_UPDATE else dispatch()
     driver = indent(DRIVER.replace("PICK", pick))
     return PREFIX + "\n" + "\n\n".join(kernels().values()) + "\n" + driver
 
 
 def build(folder, edition=None):
-    """Compile with the released x86-64 Linux compiler after checking its digest."""
+    """Compile with the pinned x86-64 Linux compiler for the edition after checking its digest."""
     if not os.environ.get("OMEGA_ROOT"):
-        raise ValueError("set OMEGA_ROOT to the compiler described in edition5.md")
+        raise ValueError("set OMEGA_ROOT to the compiler described in edition9.md")
     root = Path(os.environ["OMEGA_ROOT"]).resolve(strict=True)
-    if edition is not None and edition >= OMEGA_UPDATE:
+    if edition is None or edition >= OMEGA_UPDATE:
         candidates = [root / "seed/out/omc-x86_64", root / "omc"]
         compiler = next((p for p in candidates if p.is_file()), candidates[0])
         if sha256(compiler.read_bytes()).hexdigest() != NEXT_COMPILER:
