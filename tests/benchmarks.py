@@ -2908,7 +2908,7 @@ class Pilot(unittest.TestCase):
                 self.assertIn('href="#header"', Path("docs/web/index.html").read_text())
             elif link == home:
                 self.assertIn(f'<link rel="canonical" href="{home}">', Path("docs/index.html").read_text())
-            elif link == "https://language-index.parkerrhunt.workers.dev/":
+            elif link == "https://language-index.parkerhunt.me/":
                 self.assertEqual(page.links.count(link), 1)
             elif link.startswith(raw):
                 self.assertTrue(Path(link.removeprefix(raw).split("#")[0]).is_file(), link)

@@ -33805,7 +33805,7 @@
     "task": {
       "label": "Task and I/O rules",
       "path": "docs/tasks.md",
-      "sha256": "38c2f3a535227e0abdba234708750730b32a90151e74e2cf40210fb258227d47"
+      "sha256": "054548c3d6523182f97b4bd91be43696d554e8cb1bfb60aa6f8ec138f4556214"
     },
     "network": {
       "label": "Transfer client limits",
@@ -33820,7 +33820,7 @@
     "verification": {
       "label": "Verification scope",
       "path": "docs/verification.md",
-      "sha256": "d799835cb2b03989e36123259a371cad01bbef1732107cf804766ef7d0e43707"
+      "sha256": "a19fb8a69b7a96d9b04beae3ccaeb4d45f0ede2cb1e6a31d4932ff23ed886060"
     },
     "fixture": {
       "label": "CLI fixture generation",
@@ -40910,7 +40910,7 @@
     "bloodScaleUI": {
       "label": "Time and memory selector checks",
       "path": "tests/disk_comparison.cjs",
-      "sha256": "2a9e65294643d3bf0851ece07889c9ea0a184fa981e5889c3feafdfadb620500"
+      "sha256": "9581917ebffb206c60bd2859c0db3b58480e7e6d4214f5d75c610d37f17224d5"
     },
     "bloodSettled": {
       "label": "Subtree totals and worker traffic against bdu",
