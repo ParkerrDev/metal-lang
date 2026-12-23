@@ -1,5 +1,7 @@
 # ll-lang port
 
+Edition 11: the generated C# or F# now builds as net11.0 with the system SDK 11.0.101 and launches on the .NET 11.0.1 runtime, like the C#, F# and Visual Basic entries. The notes below describe the Edition 10 build on .NET 10.
+
 ## Toolchain
 
 - ll-lang 1.2.2: the official prebuilt `lllc-linux-x64.tar.gz` from the v1.2.2

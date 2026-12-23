@@ -2,12 +2,14 @@
 
 ## Toolchain
 
-- SEMAPRAX 0.10.1 release `semaprax-v0.10.1-x86_64-unknown-linux-gnu.tar.gz`
-  (SHA256SUMS checked at triage), built from wavect/semaprax
-  `d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd` (`semaprax version`,
-  `release-manifest.json`). License Apache-2.0.
+- SEMAPRAX 0.12.0 release `semaprax-v0.12.0-x86_64-unknown-linux-gnu.tar.gz`
+  (checked against the release's SHA256SUMS), built from wavect/semaprax
+  `46d94de76cd9e620928bf7e3b2fe34f26f52978b` (`semaprax version`,
+  `release-manifest.json`). License Apache-2.0. Edition 11 moved the entry
+  from 0.10.1 (`d3fa1da`); the port was written against 0.10.1 and runs
+  unchanged on 0.12.0.
 - `TOOL = "semaprax"` (the symlink in `tools/SEMAPRAX/`), sha256
-  `ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59`.
+  `c303ef075ff2397440fc2d787cfa9820194b113488e8999e3890af8674f1f03e`.
 - The source clone failed at triage (about 500 MB). Everything below comes from
   the binary's own reference (`help language all`, `help all`, `help language
   author:*`, the generated template files) and from the C runtime text
@@ -70,6 +72,8 @@ module sets `INPUT = "stdin"` and builds a Project:
   launch 0.02 s (edit).
 - `check semaprax --extra`: 0 failing launches, 18580 answers checked,
   slowest launch 0.02 s (edit; an earlier run gave 0.11 s).
+- `check semaprax --extra` on 0.12.0 (edition 11): 0 failing launches, 18580
+  answers checked, slowest launch 0.02 s (partition).
 
 ## Departures from the shared conventions, and why
 

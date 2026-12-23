@@ -4,13 +4,15 @@ Module: `evaluation/matched/catalogue/faber.py` (slug `faber`, KEY `faber`).
 
 ## Toolchain
 
-- Faber 1.38.0, official prebuilt `faber-v1.38.0-x86_64-unknown-linux-gnu` from
-  github.com/faberlang/releases (SHA-256 verified at triage).
-- Source: https://github.com/faberlang/faber, tag `faber/v1.38.0`, commit
-  `61830948ef4bd4a1f4eeba7f46967ba541a553bf` (lightweight tag, resolved with
-  `git ls-remote`). The local clone `src/faberlang_faber` is at 1.39.0 HEAD
-  `85fa162f`; the port uses only the released 1.38.0 binary.
-- TOOL `bin/faber`, DIGEST `dc9362cc0aa89875fae1ebc72e492e2cc274a74a7fe22076140a198454786b2b`.
+- Faber 1.41.0, official prebuilt `faber-v1.41.0-x86_64-unknown-linux-gnu` from
+  github.com/faberlang/releases (SHA-256 verified against its `.sha256` file).
+  Edition 6 used 1.38.0.
+- Source: https://github.com/faberlang/faber, tag `faber/v1.41.0`, commit
+  `d3782bfd21ee710b0ee4932a9daba01652012ce6`.
+- TOOL `bin/faber`, DIGEST `dec413e67480218fee4f4bd9fec4cf9c7de2c902b7dedd3e0a3aae9e1c5ccf28`.
+- 1.40.0 retired the `int` type spelling (E1980, commit 6b0c0f83): the same
+  integer type is now spelled `signed`, so the emitter writes `signed` wherever
+  it wrote `int`. Nothing else changed.
 - License: MIT OR Apache-2.0.
 
 ## Build and launch
@@ -68,13 +70,13 @@ Module: `evaluation/matched/catalogue/faber.py` (slug `faber`, KEY `faber`).
    clarifications `faber format` inserts: `and` under `or`, and a
    multiplicative operand mixed with `%` (`(a * b) % c`, `(a % b) * c`).
 8. Driver: `main args args`, `args[0]` is k (Faber drops the program name),
-   `switch k` with 96 `case` arms, numbers parsed by `a ↦ int ⊥ 0` (the
+   `switch k` with 96 `case` arms, numbers parsed by `a ↦ signed ⊥ 0` (the
    language's conversion with its documented fallback), output with
    `console.print("§"(r))`.
 
 ## Semantics notes
 
-- `int` is signed 64-bit. Integer expressions are computed exactly and the
+- `signed` (formerly `int`) is signed 64-bit. Integer expressions are computed exactly and the
   default trapping policy checks once at each store (and at return). This is
   the default; no policy was changed. Because intermediates are exact, an
   intermediate that would overflow in C cannot trap mid-expression in Faber;

@@ -9,18 +9,23 @@ as the catalogue ports.
 ## Toolchain
 
 - Source: https://github.com/aardappel/goose at
-  `be0d98b28070d8b6538fd9ea295ee9ea14f0747d`, the head of `main` on
-  2026-12-19. VERSION is recorded as `be0d98b2`. `goose version` prints
-  `goose be0d98b (runtime 266691853d9e)`.
+  `6a4acbf24437950c4b6351f7839840149f2415c6`, the head of `main` on
+  2026-12-22 (committed 2026-12-21). VERSION is recorded as `6a4acbf2`.
+  `goose version` prints `goose v2026.6-385-g6a4acbf2 (runtime 946b329085cc)`.
+- This is an untagged head on purpose. The project now tags releases, but the
+  newest tag, v2026.6 (commit `052dc6ff`, 2026-12-08), is 135 commits older
+  than the edition 9 pin `be0d98b2`, and the edition keeps every entry at or
+  past its previous version. Edition 11 moved from `be0d98b2` to this head
+  (250 commits newer). The emitter did not change. The `be0d98b2` build is
+  kept as `tools/Goose.prev-e10`.
 - License: Apache-2.0.
 - Tool: `tools/Goose/bin/goose`, sha256
-  `d4c15eab9b6dfb30c147c7a05203b100a312b61bcd7e8c73958527f2f6cdd023`. The
-  project publishes no binary, so the compiler was built with its documented
-  CMake release build (`-DCMAKE_BUILD_TYPE=Release`, then `cmake --install`).
-  GCC 16 stopped at `src/typecheck.h`, which uses `INT_MAX` without including
-  `<climits>`, so the build added `-include climits` to `CMAKE_CXX_FLAGS`. No
-  source file was changed. The build took 1 min 57 s on 24 cores; the
-  installed toolchain is 7.6 MB.
+  `1698168ffa6c75bd1553b6ee9f94a67ce731e1803161981b9d4792d411ad61d6`. Built
+  the same way as the edition 9 pin: the documented CMake release build of the
+  core compiler (`-DCMAKE_BUILD_TYPE=Release`, then `cmake --install` into
+  `tools/Goose`). GCC 16 still stops at `src/typecheck.h`, which uses `INT_MAX`
+  without including `<climits>`, so the build again added `-include climits`
+  to `CMAKE_CXX_FLAGS`. No source file was changed. The build took 2 min 36 s.
 - C compiler: the system `cc` (GCC 16.2.1), which `goose build` picks when no
   `--cc`, `GOOSE_CC` or configured compiler is given.
 
@@ -39,12 +44,14 @@ uses the plain release build with no extra flags.
   builds once per compiler under `GOOSE_HOME` (by default `~/.goose`); the
   port keeps it in the tools folder.
 - Launch: `suite <k> <inputs...>`. RUN_ENV is empty. The binary is a dynamic
-  executable of 113,760 bytes.
+  executable of 118,704 bytes.
 
 ## Check results
 
-- `check goose --extra`: built in 2.1 s, 0 failing launches, 18580 answers
-  checked, slowest launch 0.00 s (fibonacci).
+- `check goose --extra` (`6a4acbf2`): built in 2.5 s, 0 failing launches, 18580
+  answers checked, slowest launch 0.00 s (josephus).
+- Release builds at `6a4acbf2` still wrap on signed overflow (`3037000500 * 3037000500`
+  prints -9223372036709301616), as the NOTE says.
 - The compiler prints warnings that some `as i64` widenings are redundant (it
   would widen those bytes itself). They are kept so every byte read has one
   spelling.
@@ -68,8 +75,9 @@ uses the plain release build with no extra flags.
 
 ## Compiler bugs found
 
-- The compiler does not build with GCC 16 as shipped: a missing
-  `#include <climits>` in `src/typecheck.h` (worked around with a flag).
+- The compiler does not build with GCC 16 as shipped, at `be0d98b2` or at
+  `6a4acbf2`: a missing `#include <climits>` in `src/typecheck.h` (worked
+  around with a flag).
 
 ## For a reviewer
 

@@ -2,9 +2,9 @@
 
 ## Toolchain
 
-- Source: https://github.com/goodnasubi/sigil, commit `f0157b4a4f424a362ce2e234d7d695539cd9c8fe` (Cargo version 0.0.0, no releases), MIT.
-- Binary: `tools/Sigil/sigil` (built with `cargo build --release` during triage), sha256 `0c3dfac7b345a60508ac9ba09bbc206c70c4440077564b3d48ce978ae3998b4a`.
-- Module: `evaluation/matched/catalogue/sigil.py` (NAME `Sigil`, KEY `sigil`, VERSION `0.0.0 (f0157b4)`).
+- Source: https://github.com/goodnasubi/sigil, commit `0de0d01edc9a4347cf4e5e74698d30fe4c2becbd`, the `main` head on 2026-12-22 (Cargo version 0.0.0, no releases or tags), MIT. Edition 11 moved the entry from `f0157b4`, 49 commits earlier.
+- Binary: `tools/Sigil/sigil` (built with `cargo build --release --locked`, Rust 1.100.1), sha256 `28e6d83947a4ec8130df1e038ad74c0e978fa26e22b7a356bfa892b54afef80e`.
+- Module: `evaluation/matched/catalogue/sigil.py` (NAME `Sigil`, KEY `sigil`, VERSION `0.0.0 (0de0d01)`).
 
 ## Build and launch
 
@@ -16,7 +16,8 @@
 
 - `check sigil`: 0 failing launches, 15360 answers checked, slowest launch 0.08 s (partition).
 - `check sigil --extra`: 0 failing launches, 18580 answers checked, slowest launch 0.11 s (partition).
-- `sigil fmt --check suite.sigil` reports `ok`: the emitter's output is exactly the formatter's canonical form.
+- `check sigil --extra` at `0de0d01` (edition 11): 0 failing launches, 18580 answers checked, slowest launch 0.10 s (partition).
+- `sigil fmt --check suite.sigil` reports `ok` (rechecked at `0de0d01`): the emitter's output is exactly the formatter's canonical form.
 
 ## Departures from the shared conventions
 

@@ -4,10 +4,10 @@ Module: `evaluation/matched/catalogue/hot.py` (slug `hot`, KEY `hot`).
 
 ## Toolchain
 
-- Hot 3.0.24, prebuilt release tarball `hot_3.0.24_linux_x86_64.tar.gz` from
-  hot-dev/hot (binary reports commit 991d0cd, the clone HEAD).
-- REVISION 991d0cd1815b7c63dfe5cf63d575187247f4cbad, Apache-2.0.
-- TOOL `tools/Hot/hot`, sha256 ee6cce8e39c02436aa344d4824ea9be6994d584cdfb3285daa479ff6f27fec40.
+- Hot 3.0.27, prebuilt release tarball `hot_3.0.27_linux_x86_64.tar.gz` from
+  hot-dev/hot (binary reports commit 6a73dfe, the v3.0.27 tag). Edition 6 used 3.0.24.
+- REVISION 6a73dfef0c5f089f486cafb0a716aa492b2dd54d, Apache-2.0.
+- TOOL `tools/Hot/hot`, sha256 82305012cd5ece3e221971b2be3d75837ef2ae14440a78502e760cfee73faa0c.
 
 ## Build and launch
 

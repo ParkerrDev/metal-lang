@@ -3,9 +3,16 @@
 ## Toolchain
 
 - Lom 1.18.0 (`lom --version`), built from https://github.com/lom-lang/lom at
-  commit `ff8104708b79fcd813f8c789836b6276a28e51bc` (`cargo build --release
-  --offline`, zero third-party crates; see the triage record).
-- TOOL `tools/Lom/lom`, sha256 `f4a93231c21c23b3357ad26d2a3787fc5fde57df7ba0a854cc1e8d322191cd23`.
+  tag `v1.18.0`, commit `70548cf2ceed13e9e577f68371bc02b18fd49b14`
+  (`cargo build --release --offline` with rustc 1.100.1, zero third-party
+  crates). The project has no GitHub releases for 1.x, only tags.
+- Edition 11 moved the pin from `ff8104708b79fcd813f8c789836b6276a28e51bc`,
+  the head of `main` and two commits past the tag, to the tag commit, since
+  the edition takes a tagged release over a newer untagged commit. Those two
+  commits change only documentation (SECURITY.md and docs/), so the
+  interpreter's source is the same; the binary was rebuilt from the tag and
+  the emitter did not change. The old folder is kept as `tools/Lom.prev-e10`.
+- TOOL `tools/Lom/lom`, sha256 `b597d9d16de994e0f7d878f13af4499fb32998bfa92077fefd013d8b4e4314ed`.
 - License Apache-2.0.
 
 ## Module
@@ -41,6 +48,7 @@ that answers correctly, WASM is the candidate.
 - `check lom`: 0 failing launches, 15360 answers checked, slowest launch 1.49 s
   (partition); a rerun gave 0.72 s (edit).
 - `check lom --extra`: 0 failing launches, 18580 answers checked, slowest launch 1.51 s (partition).
+- `check lom --extra` on the edition 11 rebuild: 0 failing launches, 18580 answers checked, slowest launch 0.87 s (edit).
 - Audit: the same `--extra` run with the `at` helper's missing-key arm changed to
   a runtime fault (`work/Lom/oob.py`) also passes, so no kernel reads outside
   its table or string and the `None => 0` arm is never taken.

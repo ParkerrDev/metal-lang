@@ -2,15 +2,16 @@
 
 ## Toolchain
 
-- Aver 0.40.0-dev (workspace version), built from source at commit
-  `3f4a835ab015b93a7d9b7c7612ab9dffc003c473` of https://github.com/jasisz/aver
-  (`cargo build --release --bin aver`, default features, during triage).
+- Aver 0.40.0, built from source at tag v0.40.0, commit
+  `fd090ae015c24b61814fe98d2a33ea5558f1e2ce` of https://github.com/jasisz/aver
+  (`cargo build --release --locked`, default features). Edition 6 used
+  0.40.0-dev at commit 3f4a835.
 - License: MIT.
 - Tool: `tools/Aver/aver`, sha256
-  `445d9bc220fc8fc4becd80ec33e8b732158464b42e1069d1c2dad4e8de0757f1`.
+  `f913e9f2851457be4f4670e882f5bd7d8cbd1431c618b1bdbd6d6b8ece5392ce`.
 - Runtime crate: `tools/Aver/aver-rt/`, a plain copy of `aver-rt/` from the same
-  commit (version `0.4.24-dev`, no `target/`). It is not covered by DIGEST.
-- Host: cargo/rustc 1.99.0. The crates aver-rt depends on (ahash, num-bigint,
+  commit (version `0.4.23`, no `target/`). It is not covered by DIGEST.
+- Host: cargo/rustc 1.100.1 (edition 6 used 1.99.0). The crates aver-rt depends on (ahash, num-bigint,
   num-integer, num-traits, sha2, signal-hook, polling, socket2 and their
   dependencies) come from the local `~/.cargo` registry cache.
 - Module: `evaluation/matched/catalogue/aver.py` (NAME `Aver`, KEY `aver`).
@@ -26,9 +27,10 @@ through Rust code generation or WASM compilation", and docs/rust.md calls Rust
 in release mode. The LTO and codegen-unit settings are in the Cargo.toml that
 `aver compile` generates; nothing was added or changed.
 
-The generated crate pins `aver-rt = "=0.4.24-dev"`, which is not on crates.io.
-docs/rust.md documents `AVER_RUNTIME_PATH` for that case (the generated project
-then takes a path dependency), so the build sets it to `tools/Aver/aver-rt`.
+The generated crate pins `aver-rt = "=0.4.23"`. That version is on crates.io,
+but docs/rust.md documents `AVER_RUNTIME_PATH` for a local runtime (the generated
+project then takes a path dependency), so the build sets it to
+`tools/Aver/aver-rt`, the same source, and cargo runs offline.
 
 ## Build and launch
 

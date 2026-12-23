@@ -6,16 +6,17 @@ This is a retry. Triage excluded ilo because its CLI binds arguments one to one 
 
 ## Toolchain
 
-- Source: https://github.com/ilo-lang/ilo at `d3562422114a5824f96ccd474f64391b79ff4674` (main, 2026-10-03), MIT. This is the binary triage built and left in `tools/ilo/`. I did not rebuild or update it.
-- VERSION `26.5.0`: what `ilo --version` prints and the version in Cargo.toml. The commit is newer than the last release tag `v26.5` (2026-05-24). Its CHANGELOG has an "Unreleased" section on top of 26.5.
-- TOOL `ilo`, sha256 `0004b4bcd901ce3dd5ab26b984d9765d37c71661f6913aa84926acb70b2016b6`.
+- Source: https://github.com/ilo-lang/ilo, release v2.0.0, tag commit `d5a62a9f336525cb21f3a93213ba897b8d5d5515`, MIT. Edition 6 used commit d3562422 (26.5.0). After v26.12 the project switched back to SemVer, so v2.0.0 is the newer release.
+- Binary: the official release asset `ilo-x86_64-unknown-linux-musl` (SHA-256 verified against `checksums-sha256.txt`), installed as `tools/ilo/ilo`. VERSION `2.0.0` is what `ilo --version` prints.
+- TOOL `ilo`, sha256 `69a1f1d86d81196cdf789bd9f2c9a5dfa589a1665d092253807846129f00244b`.
+- ilo 2.0 documents `.@` as the source extension. A `.ilo` file still runs but prints a deprecation hint on stderr that `--no-hints` does not silence, so the artifact is now `suite.@`.
 - Route: the bytecode register VM, which is the default engine. SPEC.md ("Default engine") calls the VM "the default execution path" and "the right default" for most workloads. The Cranelift JIT is opt-in (`--jit`), for long-running hot loops.
-- AOT: I checked again with this toolchain. `ilo build suite.ilo -o suite-aot` still fails with `AOT compile error: unsupported opcode 110`. Opcode 110 is `OP_LST` (`src/vm/mod.rs`), the list update `lst`. The Cranelift AOT backend has no lowering for it (`src/vm/compile_cranelift.rs:4519`). `lst` is the only documented list update, and the scratch table needs one, so AOT cannot build the suite. The minimal reproduction is `work/ilo/aot-lst.ilo` (`main>n;xs=rep 3 0;xs=lst xs 1 5;at xs 1`). It prints 5 on the VM and fails `ilo build` at instruction 8. The run route is therefore the documented default, `ilo run`. SPEC.md lists the AOT artifact format as experimental.
+- AOT: I checked again with this toolchain (and again with 2.0.0 in edition 11). `ilo build suite.ilo -o suite-aot` still fails with `AOT compile error: unsupported opcode 110`. Opcode 110 is `OP_LST` (`src/vm/mod.rs`), the list update `lst`. The Cranelift AOT backend has no lowering for it (`src/vm/compile_cranelift.rs:4519`). `lst` is the only documented list update, and the scratch table needs one, so AOT cannot build the suite. The minimal reproduction is `work/ilo/aot-lst.ilo` (`main>n;xs=rep 3 0;xs=lst xs 1 5;at xs 1`). It prints 5 on the VM and fails `ilo build` at instruction 8. The run route is therefore the documented default, `ilo run`. SPEC.md lists the AOT artifact format as experimental.
 
 ## Build and launch
 
-- Build: `ilo check suite.ilo` (the verifier), then `ilo suite.ilo --dense`. The build checks that every kernel equals its formatter line (see 7).
-- LAUNCH: `["{tools}/ilo", "run", "--no-hints", "suite.ilo"]`, RUN_ENV `{}`, ARTIFACT `suite.ilo`.
+- Build: `ilo check suite.@` (the verifier), then `ilo suite.@ --dense`. The build checks that every kernel equals its formatter line (see 7).
+- LAUNCH: `["{tools}/ilo", "run", "--no-hints", "suite.@"]`, RUN_ENV `{}`, ARTIFACT `suite.@`.
 - INPUT `"stdin"`: k, then each input, as newline-terminated lines. ilo parses and verifies the source and compiles it to bytecode on every launch.
 
 ## Check results

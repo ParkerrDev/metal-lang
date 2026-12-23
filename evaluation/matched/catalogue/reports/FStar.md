@@ -8,21 +8,23 @@ are checked by F* and run once extracted, here to OCaml.
 
 ## Toolchain
 
-- F*: the official binary release `v2026.12.06` for Linux x86_64,
-  `fstar-v2026.12.06-Linux-x86_64.tar.gz` (sha256
-  `c51cf31f46173382d4897ed63289338bef9b89b28b686b52bcaf2b77d2486512`), from
-  https://github.com/FStarLang/FStar/releases/tag/v2026.12.06. The tag points
-  to commit `0d8280a1334fbb451565ec9936b718e430631d51`, which is also what
-  `fstar.exe --version` prints (`F* 2026.12.06`, `compiler=OCaml 5.3.0`).
+- F*: the official binary release `v2026.12.20` for Linux x86_64,
+  `fstar-v2026.12.20-Linux-x86_64.tar.gz` (sha256
+  `332b0cf86a467dc4c1f90ca909fa2cba11f7155ca610d72c96d42329d0e4dcc7`), from
+  https://github.com/FStarLang/FStar/releases/tag/v2026.12.20. The tag points
+  to commit `5087496e942ff076973b8ce24ef70a2ac4d48fbf`, which is also what
+  `fstar.exe --version` prints (`F* 2026.12.20`). This release reports
+  `compiler=Cherry (clang-21 21.1.8)` where v2026.12.06 reported
+  `compiler=OCaml 5.3.0`; extraction still writes OCaml.
 - License: Apache-2.0.
 - Tool: `tools/FStar/fstar/bin/fstar.exe`, sha256
-  `ed12376104965315e804ea1c52775207b22b311f694135026c494433fc19dc68`.
+  `2f28ebf9ca20eaf83ffee289d92c93b7bfdd8d908cc2ff6ac2f400ee473e471f`.
 - The release ships no OCaml compiler, and its prebuilt `fstar.lib` cannot be
   linked by a different build of OCaml 5.3.0 (`stdlib.cmi` and
   `fStar_Int64.cmi` "make inconsistent assumptions over interface Stdlib").
   The machine had no OCaml (`which ocaml ocamlopt` found nothing), so the
   tools folder holds:
-  - OCaml 5.3.0, the version F* was built with, from the official tarball
+  - OCaml 5.3.0, the version F* v2026.12.06 was built with, from the official tarball
     (sha256 `22c1dd9de21bf43b62d1909041fb5fad648905227bf69550a6a6bef31e654f38`),
     configured with `--enable-flambda` and installed in `tools/FStar/ocaml`.
     It built with GCC 16 unchanged in 1 min 22 s.
@@ -36,7 +38,9 @@ are checked by F* and run once extracted, here to OCaml.
   - `fstar.lib` itself, compiled from the release's own sources
     (`lib/fstar/lib/app`, unchanged) with the preprocessors and libraries of
     F*'s `stage2/dune/libapp/dune`, at `-O3`, and installed into the switch as
-    the findlib package `fstar.lib`.
+    the findlib package `fstar.lib`. The `lib/fstar/lib/app` sources of
+    v2026.12.20 are byte-identical to v2026.12.06, so this library was kept
+    when the edition 11 update moved to v2026.12.20.
 - Trimmed from the release: karamel, Pulse, the F* compiler library
   (`fstarc`, `compiler`) and the three older Z3 builds; Z3 5.3.0 stays. Also
   removed: `.cmt`/`.cmti` files, OCaml's bytecode tool copies and opam's
@@ -69,7 +73,7 @@ libm and libc.
 
 ## Check results
 
-- `check fstar --extra`: built in 2.0 s, 0 failing launches, 18580 answers
+- `check fstar --extra`: built in 2.4 s, 0 failing launches, 18580 answers
   checked, slowest launch 0.01 s (partition).
 
 ## Verification (`--lax`)

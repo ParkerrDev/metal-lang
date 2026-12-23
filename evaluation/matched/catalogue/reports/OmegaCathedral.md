@@ -6,13 +6,13 @@ DISPLAY `Omega (CathedralOS)`, KEY `omc`). This is not Drake Stapleton's Omega
 
 ## Toolchain
 
-- Prebuilt release v0.1.0-alpha.6, x86_64-unknown-linux-gnu, from
+- Prebuilt release v0.1.0-alpha.8, x86_64-unknown-linux-gnu, from
   https://github.com/CathedralOS/Omega (tag commit
-  1f637f429c3828bdaf7a2cb21bbcc8a3630395e7, checked with `git ls-remote`).
+  1352ed2b5bbbfa5981b5bd06d919f5962dd93f69, checked with `git ls-remote`).
   License MIT OR Apache-2.0.
-- TOOL `omega-0.1.0-alpha.6-x86_64-unknown-linux-gnu/bin/omega` under
+- TOOL `omega-0.1.0-alpha.8-x86_64-unknown-linux-gnu/bin/omega` under
   `tools/OmegaCathedral/`, sha256
-  045581b3bb25e8c7664cb45569d70153428a64cb47bc145f4e5000db12a9dfcb. The binary
+  0dcae9122a4cb850a278b8c6de3a3a1a9983a2e1b0109318c8bc128c3de0680a. The binary
   finds its bundled library through `../lib/omega`, so the whole extracted
   folder is the installation.
 
@@ -44,6 +44,13 @@ DISPLAY `Omega (CathedralOS)`, KEY `omc`). This is not Drake Stapleton's Omega
   slowest launch 0.01 s (edit).
 - The generated `main.omg` and `build.omg` pass `omega source format --check`
   unchanged (the emitter produces formatter output).
+- Moving from alpha.6 to alpha.8 took three emitter changes, each required by
+  the new release: plain `bool` is rejected, so the driver's `negative`
+  parameters are `bool8`; the system package's files moved into folders, so
+  the imports are `{system}/arguments/arguments.omg` and
+  `{system}/console/console.omg`; and `omega source format` now ends a
+  machine's last clause line with ` {` and puts a blank line before each
+  nested machine, which the emitter now prints.
 
 ## Departures from the shared conventions, and why
 
@@ -96,7 +103,7 @@ DISPLAY `Omega (CathedralOS)`, KEY `omc`). This is not Drake Stapleton's Omega
 ## Compiler bugs
 
 None found by this port; the first generated program compiled and passed. The
-triage notes (`omega packages update --offline` fails in alpha.6) do not affect
+triage notes (`omega packages update --offline` failed in alpha.6) do not affect
 `omega build --offline` with only the bundled `system` package.
 
 ## For a reviewer

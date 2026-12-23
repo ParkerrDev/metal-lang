@@ -5,8 +5,15 @@ Module: `evaluation/matched/catalogue/vera.py` (slug `vera`).
 ## Toolchain
 
 - Vera 0.2.11 (`veralang`), github.com/aallan/vera at
-  `0d6437536cfcb8d99fc30410eb52a9a669a01c66`, MIT. It is a Python compiler, installed by
-  triage in `tools/Vera/venv` (lark, z3-solver, wasmtime-py 51.0.0).
+  `8002da37a1d07531b062e543ecf0e3c5e472f6ae`, the head of `main` on 2026-12-22 (committed
+  2026-12-20), MIT. It is a Python compiler, installed the same way as the edition 10 pin: `pip
+  install` of the source checkout into `tools/Vera/venv` (Python 3.14.10), with the same dependency
+  versions: lark 1.3.1, z3-solver 5.5.0.0, wasmtime-py 51.0.0.
+- Edition 11 moved from `0d6437536cfcb8d99fc30410eb52a9a669a01c66` to this head, 23 commits
+  newer. The newest tag, v0.2.11 (`3f74d772`), is 34 commits older than the old pin, so an
+  untagged head keeps the entry at or past its previous version. The emitter did not change. The
+  old folder is kept as `tools/Vera.prev-e10`. DIGEST pins wasmtime, which did not change, so the
+  move shows in REVISION and SOURCE only.
 - wasmtime CLI 51.0.0 (`32656dc48 2026-11-20`), the official Bytecode Alliance release
   `wasmtime-v51.0.0-x86_64-linux.tar.xz` (sha256 `a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32`,
   which matches GitHub's published digest), unpacked to `tools/Vera/wasmtime/` (`wasmtime-min` removed).
@@ -37,6 +44,8 @@ before handing it to an external host". That is the deployment route, so it is t
 
 - `check vera`: 0 failing launches, 15,360 answers checked, slowest launch 0.34 to 0.62 s (partition).
 - `check vera --extra`: 0 failing launches, 18,580 answers checked, slowest launch 0.35 to 0.89 s (partition).
+- `check vera --extra` at `8002da37` (edition 11): 0 failing launches, 18,580 answers checked,
+  slowest launch 0.33 s (partition).
   The range comes from runs at different times on a shared, busy machine.
 - Build takes about 4 to 7 s.
 

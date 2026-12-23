@@ -22,7 +22,13 @@ OMEGA_UPDATE = 9
 SHORT_VERSION = "9c4b9ef47"
 SHORT_COMMIT = "9c4b9ef473085e3910bd6743ead9b4ce96b3ef9a"
 SHORT_COMPILER = "283e1024fb2a9553c5e2778cef3391e311d5ae1d6a15e1d03a7eae73b2c20216"
-OMEGA_SHORT = 11
+# The short {} port waits for a public compiler: no public Omega commit accepts it yet.
+OMEGA_SHORT = 12
+# Edition 11 runs the OM-2 source on the newest public compiler, tag v1.3.0.
+LATEST_VERSION = "89ff76906"
+LATEST_COMMIT = "89ff769063fb6377e55b10632bc64cd10eae6285"
+LATEST_COMPILER = "cbffc17ce01858c85bde3e6fca477e3c269a26a9ee595b612755efaf7ab41d55"
+OMEGA_LATEST = 11
 OPS = {
     ast.Add: "add",
     ast.Sub: "sub",
@@ -703,6 +709,13 @@ def build(folder, edition=None):
             raise ValueError(f"expected omc from Omega {SHORT_VERSION}")
         version = SHORT_VERSION
         label = f"Omega {version} (native, OM-2 short)"
+    elif edition is not None and edition >= OMEGA_LATEST:
+        candidates = [root / "seed/out/omc-x86_64", root / "omc"]
+        compiler = next((p for p in candidates if p.is_file()), candidates[0])
+        if sha256(compiler.read_bytes()).hexdigest() != LATEST_COMPILER:
+            raise ValueError(f"expected omc from Omega {LATEST_VERSION}")
+        version = LATEST_VERSION
+        label = f"Omega {version} (native, OM-2)"
     elif edition is None or edition >= OMEGA_UPDATE:
         candidates = [root / "seed/out/omc-x86_64", root / "omc"]
         compiler = next((p for p in candidates if p.is_file()), candidates[0])

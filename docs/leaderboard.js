@@ -13,7 +13,7 @@
     return;
   }
   const label = n => n === "AWK" ? "GNU Awk" : n;
-  const peer = n => n === "Blood" ? "Blood (bawk)" : n === "Zero" ? "ZeroLang" : n === "C  " ? "C++" : n;
+  const peer = n => n === "Zero" ? "ZeroLang" : n === "C  " ? "C++" : n;
   const resolve = (key, fallback) => names.includes(peer(query.get(key))) ? peer(query.get(key)) : fallback;
   const metrics = ["Elapsed time", "CPU time", "Peak memory", ...data.encodings.map(n => "Tokens · " + n)];
   const keys = ["elapsed","cpu","memory",...data.encodings];
@@ -103,7 +103,7 @@
     $("command").textContent = command + (full ? " --all" : "") + flag;
     $("requirements").textContent = (full ?
       "All " + names.length + " entries on Linux x86-64 with the additional toolchains installed. " :
-      "Linux x86-64 runs C, Metal, Go, ZeroLang, Alien, Omega, Fire, Gig (AVX) and Blood’s bawk (AVX2). Other Linux CPUs and macOS run C and Python with a C compiler. ") +
+      "Linux x86-64 runs C, Metal, Go, ZeroLang, Alien, Omega, Fire and Gig (AVX). Other Linux CPUs and macOS run C and Python with a C compiler. ") +
       "Python 3.10+ required. " + purpose + " Results stay in a new folder here. No upload.";
   };
   $("run-mode").onchange = $("full").onchange;
@@ -137,7 +137,7 @@
       matchedPairs.length + " pairs. A direction requires adjusted p ≤ 0.05, an interval excluding 1 and agreement in both sessions.",
     "With no ties, the strictest cutoff against C needs " + data.sensitivity.needed + " families in one direction. At an 80% chance of a family win, sign-test power is " +
       (data.sensitivity.power[0]*100).toFixed(1) + "%. Related tasks and common drivers may violate independence. The project selected these workloads on one shared host. Results do not establish a general winner.",
-    "Blood’s bawk and GNU Awk interpret identical AWK source. This is not a native Blood compiler result. ZeroLang uses the archived 0.3.4 compiler. Token measures count generated functions, excluding shared drivers. Memory, CPU, token counts, filtered views and frontier membership are descriptive."
+    "Blood is a native release build with the Blood 0.0.19 compiler. Editions 2 to 10 ran Blood’s bawk on AWK source instead. ZeroLang uses the archived 0.3.4 compiler. Token measures count generated functions, excluding shared drivers. Memory, CPU, token counts, filtered views and frontier membership are descriptive."
   ];
   if (data.startup) {
     const info=data.startup, risks=conditions(info.host);
@@ -722,7 +722,6 @@
     table("pair-table",headings,metrics.map((metricName,i)=>[metricName,overallCost(a,i),overallCost(b,i),i]));
     table("family-table",["Family",...headings.slice(1)],families.map(f=>[f,data.families[f][a][0],data.families[f][b][0],0]));
     $("pair-note").textContent="All "+count+" programs. Lower costs are better. A ratio below 1 favors "+label(a)+"."+
-      ([a,b].includes("Blood (bawk)")?" Blood’s bawk runs AWK source. This measures the interpreter.":"")+
       ([a,b].includes("Alien")?" Alien runs native x86-64 code. Its bootstrap VM only runs during compilation.":"")+
       ([a,b].includes("Gig")?" Gig uses a native ReleaseFast build.":"")+
       ([a,b].includes("Fire")?" Fire uses its system dialect, which skips contract proofs.":"")+

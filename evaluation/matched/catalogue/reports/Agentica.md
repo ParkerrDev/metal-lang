@@ -2,12 +2,12 @@
 
 ## Toolchain
 
-- Agentica 0.46.0, the official prebuilt release `agentica-0.46.0-linux-x86_64.tar.gz`
-  (SHA-256 verified against the release's SHA256SUMS during triage), matching the
-  source clone at commit `828448284c1994424aef65d6fb2901e803e8de24`.
+- Agentica 0.48.0, the official prebuilt release `agentica-0.48.0-linux-x86_64.tar.gz`
+  (SHA-256 verified against the release's SHA256SUMS), tag commit
+  `6db9c7afa5188bc4594efbbc1900c94b57d8f86c` (edition 11; edition 6 used 0.46.0).
 - License: Apache-2.0 WITH LLVM-exception.
 - Tool: `tools/Agentica/dist/bin/agentica`,
-  sha256 `622dee95b840a912de50a8424f0264a395418b8f5bcf85db5ce2d8f0870db479`.
+  sha256 `0975ef2f9650c5b3c8004343582c9e389ac54b68489bbf0ac79883310e48fd99`.
 - Module: `evaluation/matched/catalogue/agentica.py` (NAME `Agentica`, KEY `agentica`).
 
 ## Build and launch

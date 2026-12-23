@@ -5,8 +5,12 @@ Module: `evaluation/matched/catalogue/millipede.py` (NAME `Millipede`, KEY `mill
 ## Toolchain
 
 - Millipede, https://github.com/graydon/millipede, revision
-  `cec903fc5eceb6a572533490b9f66956e000d342` (lakefile version 0.1.0, shown as
-  `0.1.0+cec903f`), license MIT (README only, no LICENSE file).
+  `113ff3e3e09cb0c638897a203c6fea35d13910f4`, the `main` head on 2026-12-22
+  (lakefile version 0.1.0, shown as `0.1.0+113ff3e`), license MIT (README
+  only, no LICENSE file). The repository has no releases; its one tag,
+  `v0.1-claude`, is older than the edition 10 pin. Edition 11 moved the entry
+  from `cec903f`, 10 commits earlier; the Lean pin is still 4.35.0, so TOOL
+  and DIGEST are unchanged and only the repo and its `lake build` were redone.
 - Lean 4.35.0 at `tools/Millipede/lean/lean-4.35.0-linux/bin`; the repo at
   `tools/Millipede/repo` has a finished `lake build` (tools/Millipede/build.log).
 - TOOL `lean/lean-4.35.0-linux/bin/lean`, DIGEST
@@ -33,6 +37,7 @@ initial `lake build` had not made, nothing since).
 
 - `check millipede`: 0 failing launches, 15360 answers checked, slowest launch 0.00 s (fibonacci); built in 200 s.
 - `check millipede --extra`: 0 failing launches, 18580 answers checked, slowest launch 0.01 s (edit); built in 212 s.
+- `check millipede --extra` at `113ff3e` (edition 11): 0 failing launches, 18580 answers checked, slowest launch 0.01 s (palindromes); built in 159 s.
 
 ## Departures from the shared conventions
 

@@ -224,7 +224,9 @@ const workloadGroups = (() => {
     body.replaceChildren();
     languages.label(document.getElementById("metallang-title"), "Metal");
     languages.label(document.getElementById("peer-title"), name, labels[name] || name);
-    if (sample) {
+    // Blood's tool studies keep their own rows; its matched results stay on the leaderboard.
+    if (name === "Blood" && sample) notes.push("Blood’s matched program results are on the leaderboard.");
+    if (sample && name !== "Blood") {
       const link = "leaderboard.html?focus=" + encodeURIComponent(matched) + "#matched";
       for (const [i, label] of ["Matched elapsed", "Matched CPU", "Matched peak RSS"].entries()) {
         add(label, link, matchedData.overall.Metal[i], sample[i], i === 2 ? " KiB" : " ms", i === 2 ? 1 : 3);
@@ -236,7 +238,6 @@ const workloadGroups = (() => {
         Object.keys(matchedData.tasks).length + " functions. Open a timing row for uncertainty against C.");
     }
     if (name === "Zero") notes.push("ZeroLang 0.3.4 used release-fast in the matched study and the tiny profile for the clamp pilot. The newer machine-code format needs a separate comparison.");
-    if (name === "Blood (bawk)") notes.push("The Blood interpreter executes the same AWK file as GNU Awk. Native Blood compiler results are unavailable.");
     if (covered.Proofs.has(name)) {
       for (const [key, file, label] of proofs) {
         const times = new Map(metalData[key].results);
@@ -1013,13 +1014,6 @@ const workloadGroups = (() => {
     }
     const note = document.getElementById("pair-note");
     note.textContent = notes.join(" ");
-    if (name === "Blood" || name === "Blood (bawk)") {
-      const link = document.createElement("a");
-      const tools = name === "Blood";
-      link.href = "?compare=" + encodeURIComponent(tools ? "Blood (bawk)" : "Blood") + "#compare";
-      link.textContent = tools ? "Compare Blood’s bawk on the matched programs" : "Compare Blood utilities";
-      note.append(" ", link);
-    }
   }
   function update() {
     compare();

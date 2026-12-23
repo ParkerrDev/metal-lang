@@ -2,20 +2,23 @@
 
 ## Toolchain
 
-- Hale 0.50.0, prebuilt release `hale-v0.50.0-x86_64-unknown-linux-gnu`
-  (LLVM 18 linked in), from https://github.com/hale-lang/hale.
-- Tag `v0.50.0` is the annotated tag object `ce96a4c8ab948111b5a2be24cbca14010b0f9436`,
-  which points at commit `abe469997864264cc11a49d86e8004e6fc4f2bcb` (checked with
-  `git ls-remote` and `git cat-file`). The module's REVISION is the commit. The
-  triage note called ce96a4c8 the tag commit; it is the tag object.
-- TOOL `tools/Hale/hale`, sha256 `940838c477c5d8acc985841ed3a1e407146c696ce97b6a70a1bc157d5abd2561`.
+- Hale 0.56.0, prebuilt release `hale-v0.56.0-x86_64-unknown-linux-gnu`
+  (LLVM 18 linked in), from https://github.com/hale-lang/hale/releases/tag/v0.56.0
+  (published 2026-12-22, sha256 of the tarball matches the release's `.sha256` asset).
+  Edition 11 moved from 0.50.0 to it; the emitter did not change.
+- Tag `v0.56.0` is the annotated tag object `e1a37d0c1e4068151caca8ec8dbf3905ed7b67c1`,
+  which points at commit `e1a9392a4099d6652fb88e9c95b64979f9850f81` (checked with
+  `git ls-remote`). The module's REVISION is the commit.
+- TOOL `tools/Hale/hale`, sha256 `4ad5093a325f290bf4d7852778322b9665d4c34dbc2b26681b3bfadb65ba0506`.
+  The 0.50.0 folder is kept as `tools/Hale.prev-e10`.
 - License Apache-2.0.
 
 ## Module
 
 `evaluation/matched/catalogue/hale.py` (NAME Hale, KEY hale, ARTIFACT suite, RUN_ENV empty).
 
-- Build: `hale build suite.hl` in the build folder, about 1 s. This is the
+- Build: `hale build suite.hl` in the build folder, about 1.5 s (the first
+  build after an install takes longer while it extracts the runtime objects). This is the
   documented default: LLVM O3 and `--target-cpu native` ("best speed, for a
   binary that runs where it is built"); `--dev` would be O1. No other flags.
   The build works offline and with an empty HOME (checked under `unshare -rn`;
@@ -26,8 +29,8 @@
 
 ## Check results
 
-- `check hale`: 0 failing launches, 15360 answers checked, slowest launch 0.00 s.
-- `check hale --extra`: 0 failing launches, 18580 answers checked, slowest launch 0.01 s (edit).
+- `check hale` (0.50.0): 0 failing launches, 15360 answers checked, slowest launch 0.00 s.
+- `check hale --extra` (0.56.0): 0 failing launches, 18580 answers checked, slowest launch 0.01 s (max_degree).
 - `hale fmt --check suite.hl`: no changes. `hale verify suite.hl`: 0 findings.
 
 ## How the tree maps, and departures from the shared conventions

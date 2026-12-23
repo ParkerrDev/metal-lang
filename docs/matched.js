@@ -1,7 +1,7 @@
 "use strict";
 
-// The released Blood interpreter shares the AWK source with GNU Awk.
-const matchedEntry = name => name === "Blood" ? "Blood (bawk)" : name;
+// Matched entries share their names with the language pages.
+const matchedEntry = name => name;
 const matchedLabel = name => name === "ZeroLang" ? "ZeroLang 0.3.4" : name === "AWK" ? "GNU Awk" : name;
 const matchedStudies = (() => {
   const metrics = [["Elapsed", "ms"], ["CPU", "ms"], ["Peak RSS", "KiB"],
@@ -67,7 +67,7 @@ if (typeof document !== "undefined") (() => {
     Fire:"Native build in the system dialect, which Fire’s own compiler uses. It skips contract proofs, so these results say nothing about them.",
     Omega:"Native static build in the strict OM-2 profile, which stops on signed overflow, division by zero and bad indexes. Its logical operators evaluate both sides.",
     Koru:"Compiles through Zig 0.15.2 in ReleaseFast, as Koru’s own benchmarks do. Two one-line Zig procs read the arguments, because std/args stops at 64.",
-    Blood:"Blood’s bawk runs the same AWK source as GNU Awk. Native Blood compiler results are unavailable. Separate studies measure its other tools.",
+    Blood:"Native release build with the Blood 0.0.19 compiler, which generates code through clang. Signed overflow stops the program. Separate studies measure Blood’s bawk and its other tools.",
     ZeroLang:"The matched study uses the 0.3.4 source compiler. The newer machine-code format needs a separate host contract.",
     Bend:"Clamp, proof checking and source length. No matched implementation in this edition.",
     Lean:"The matched programs use compiled Lean. Proof-checking results use a separate study."

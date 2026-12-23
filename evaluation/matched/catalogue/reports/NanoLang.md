@@ -3,10 +3,16 @@
 ## Toolchain
 
 - NanoLang nanoc 5.1.0, https://github.com/jordanhubbard/nanolang at
-  `3f036c2f61bed457e939874ca584982aa602e441`, Apache-2.0.
+  `45b2c502d94fbde8a95f80b5ecafac48492e0ec0`, the `main` head on 2026-12-22,
+  Apache-2.0. Tag v5.1.0 is still the newest release; the edition 10 pin
+  `3f036c2` was already 24 commits past it, so edition 11 moved to the head
+  (nanoc still reports 5.1.0). Built from a shallow clone with `make`.
 - `tools/NanoLang/bin/nanoc` is the stage-1 C reference compiler (`bin/nanoc_c`),
-  sha256 `15bc46467bd846c3d9193f7973da1d59a72ab760c700919c17af0ff42716d865`.
-  The self-hosted stage 2 did not build (binutils version gate, see triage).
+  sha256 `ab9da73ba640bb7ac573fbd6ae2846da382bb694b929afcf4b7b6b29add81bf5`.
+  The self-hosted stage 2 did not build (binutils version gate, see triage;
+  at `45b2c50` it still accepts only GNU as 2.40 or 2.42, the host has 2.47).
+- `check nanolang --extra` at `45b2c50` (edition 11): 0 failing launches,
+  18580 answers checked, slowest launch 0.01 s (partition).
 - Module: `evaluation/matched/catalogue/nanolang.py` (slug `nanolang`, KEY `nanolang`).
 
 ## Build and launch

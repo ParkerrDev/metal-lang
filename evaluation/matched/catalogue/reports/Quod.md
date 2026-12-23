@@ -4,9 +4,9 @@ Module: `evaluation/matched/catalogue/quod.py` (slug `quod`, KEY `quod`).
 
 ## Toolchain
 
-- Quod 1.4.0, official release `quod-1.4.0-linux-x64.tar.gz` (the self-hosted compiler, built natively, with z3 4.12.1 beside it).
-- Tag v1.4.0 is commit `f8bcbc4026d5d563da5513deef38f1c37bef30c7`. The triage record names the source clone's HEAD `bd1c409`, which is a later commit. REVISION uses the tag.
-- TOOL `quod-1.4.0-linux-x64/quod`, sha256 `8a7bdcb1f39647800f806b6486b51854cda9a35296a59ebf93279435eb91d039`.
+- Quod 1.5.1, official release `quod-1.5.1-linux-x64.tar.gz` (the self-hosted compiler, built natively, with z3 4.12.1 beside it).
+- Tag v1.5.1 is commit `7040b5f431d9d968e27087c37e26d25e27fdeca4`. REVISION uses the tag. Edition 11 moved the entry from 1.4.0 (`f8bcbc4`) to this release.
+- TOOL `quod-1.5.1-linux-x64/quod`, sha256 `0a8fa0952e15101f074bcf6566b1b0f4dc1f7fe84df5438c4b647e26ce7b703c`.
 - Rust host: rustc and cargo 1.99.0 (system), no crates.
 
 ## Build and launch
@@ -25,6 +25,7 @@ A build takes about 305 s, nearly all of it the default 300 s proof budget.
 
 - `check quod`: 0 failing launches, 15360 answers checked, slowest launch 0.23 s (partition).
 - `check quod --extra`: 0 failing launches, 18580 answers checked, slowest launch 0.11 s (partition).
+- `check quod --extra` on 1.5.1 (edition 11, Rust 1.100.1 host): 0 failing launches, 18580 answers checked, slowest launch 0.16 s (partition).
 
 ## Why this route, and the opt-out
 

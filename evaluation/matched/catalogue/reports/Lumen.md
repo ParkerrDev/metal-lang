@@ -10,8 +10,9 @@ is the judgment call a reviewer should look at first (see departure 1).
 
 ## Toolchain
 
-- Source: https://github.com/alliecatowo/lumen, release `v0.6.3`, tag commit `067f11c874add6221fb0cdc20b77aed22e811b1d` (lightweight tag, read with `gh api repos/alliecatowo/lumen/git/ref/tags/v0.6.3`). MIT.
-- The binary is the prebuilt `lumen-linux-x64.tar.gz` from triage. `tools/Lumen/lumen` has sha256 `05f7e7810812015472c626a50be0921788ce5c227af32027a13041144613b652`. `lumen --version` prints `lumen 0.6.3`.
+- Source: https://github.com/alliecatowo/lumen, release `v0.7.0`, tag commit `43ae8ac2fa5b20700e5306a2292e9564fe539efc` (lightweight tag, read with `gh api repos/alliecatowo/lumen/git/refs/tags/v0.7.0`). MIT. Edition 11 moved the entry from 0.6.3 (`067f11c`); the port was written against 0.6.3, and the 0.6.3 findings below are kept as written.
+- The binary is the prebuilt `lumen-linux-x64.tar.gz` of the v0.7.0 release (checked against its SHA256SUMS). `tools/Lumen/lumen` has sha256 `9018b11a4100734671055b9f3b9321d622e38dc90ed7d54fb4cccf747f3371e1`. `lumen --version` prints `lumen 0.7.0`.
+- On 0.7.0 the port runs unchanged. Rechecked there: `if c then a else b` still yields null, `lumen run` still prints status lines on stdout, and there is still no `ord`. Indexing a Bytes value now works (`bytes_from_ascii("abc")[1]` prints 98), but the `hex_encode` route below still works and is kept.
 - The source clone in `src/alliecatowo_lumen` is `main` at `89d81013dc5486bd66ba0b5023007c123350de19`, which is later than the tag. Its VM can index Bytes values, but the 0.6.3 binary returns null for that (see the strings section), so the source only served as a guide. Every claim below was checked against the binary.
 - Route: the register VM, launched through `lumen test` (see departure 1).
 
@@ -25,6 +26,7 @@ is the judgment call a reviewer should look at first (see departure 1).
 
 - `check lumen`: 0 failing launches, 15360 answers checked, slowest launch 0.06 s (edit).
 - `check lumen --extra`: 0 failing launches, 18580 answers checked, slowest launch 0.06 s (edit).
+- `check lumen --extra` on 0.7.0 (edition 11): 0 failing launches, 18580 answers checked, slowest launch 0.08 s (edit).
 
 ## The two blockers, rechecked
 

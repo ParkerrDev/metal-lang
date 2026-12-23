@@ -4,13 +4,13 @@ Module: `evaluation/matched/catalogue/ailang.py` (slug `ailang`).
 
 ## Toolchain
 
-- Source: https://github.com/sunholo-data/ailang, commit
-  `898853dc94477a657b6712d80dd0add049f5ac16` (dev branch, the day after tag
-  v1.0.2; `ailang version` prints `dev`). VERSION is recorded as `1.0.2+898853d`.
+- Source: https://github.com/sunholo-data/ailang, release v1.4.1, tag commit
+  `9f6afb7d1b7702dc61a8347967d5b57d1fd1e377` (edition 11; edition 6 used dev
+  commit 898853d, shown as 1.0.2+898853d). VERSION is `1.4.1`.
 - License: Apache-2.0.
-- Binary: `tools/AILANG/ailang`, built by triage with
-  `go build -o .../tools/AILANG/ailang ./cmd/ailang` (Go 1.26.11),
-  sha256 `d87d85a1f5e0558181630cab23fdb278086807253877ea4d16e2042c0b67b8c4`.
+- Binary: `tools/AILANG/ailang`, the official release asset
+  `linux.x64.ailang.tar.gz` (SHA-256 verified against its `.sha256` file),
+  sha256 `06b844402ccbcf05073663c7ce1e90aa3355aef92dd2520ff862884a458d785b`.
 
 ## Build and launch
 

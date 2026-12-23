@@ -1,5 +1,7 @@
 # Calor port
 
+Edition 11: the generated C# or F# now builds as net11.0 with the system SDK 11.0.101 and launches on the .NET 11.0.1 runtime, like the C#, F# and Visual Basic entries. The notes below describe the Edition 10 build on .NET 10.
+
 Module: `evaluation/matched/catalogue/calor.py` (slug `calor`, KEY `calor`).
 
 ## Toolchain

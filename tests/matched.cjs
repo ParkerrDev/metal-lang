@@ -16,21 +16,20 @@ for (const [n, links] of Object.entries(groups)) {
     assert.ok(study.rows.some(([name]) => languages.language(name) === languages.language(n)), n + " " + area);
   }
 }
-assert.equal(Object.keys(overall).length, 92);
+assert.equal(Object.keys(overall).length, 93);
 for (const lang of Object.keys(overall)) {
   const mark = languages.marks[languages.mark(lang)];
   assert.ok(mark, lang);
   assert.ok(fs.existsSync(path.join(__dirname, "../docs/logos", mark.split("?")[0])), lang);
-  const entry = lang === "Blood (bawk)" ? "Blood" : lang;
-  assert.ok(groups[entry], entry);
-  assert.equal(matchedEntry(entry), lang);
+  assert.ok(groups[lang], lang);
+  assert.equal(matchedEntry(lang), lang);
 }
-for (const lang of ["C#", "Kotlin", "TypeScript", "Lean", "PHP", "ZeroLang", "Blood (bawk)", "AWK", "Zig", "Alien", "Gig", "Fire", "Omega", "Koru"]) {
+for (const lang of ["C#", "Kotlin", "TypeScript", "Lean", "PHP", "ZeroLang", "Blood", "AWK", "Zig", "Alien", "Gig", "Fire", "Omega", "Koru"]) {
   assert.ok(overall[lang], lang);
 }
 assert.equal(matchedLabel("ZeroLang"), "ZeroLang 0.3.4");
 assert.equal(matchedLabel("AWK"), "GNU Awk");
-assert.equal(overall.Blood, undefined);
+assert.equal(overall["Blood (bawk)"], undefined);
 assert.equal(groups["Blood (bawk)"], undefined);
 assert.equal(overall.Bend, undefined);
 assert.ok(groups.Blood["Blood utilities"]);
@@ -45,10 +44,6 @@ for (const study of matched) {
   assert.equal(new Set(available).size, available.length);
   const expected = Object.keys(overall).filter(lang => study.metric !== "Peak RSS" || overall[lang][2] !== null);
   for (const lang of expected) assert.ok(available.includes(lang), study.task + " " + lang);
-  if (study.unit === "tokens") {
-    const costs = new Map(study.rows);
-    assert.equal(costs.get("Blood (bawk)"), costs.get("AWK"));
-  }
 }
 assert.ok(combined.every(s => s.rows.every(([,v]) => Number.isFinite(v) && v > 0)));
 assert.equal(new Set(studies.map(s => JSON.stringify([s.area,s.task,s.metric]))).size,studies.length);

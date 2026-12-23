@@ -2,13 +2,13 @@
 
 ## Toolchain
 
-- Kujo 1.10.0, prebuilt static release `kujo-v1.10.0-linux-x64.tar.gz` from
+- Kujo 1.11.0, prebuilt static release `kujo-v1.11.0-linux-x64.tar.gz` from
   https://github.com/kujolang/kujo (sha256 checked against the release file).
-- Revision: tag v1.10.0, commit `5d1eeca402f0dfbd1450452f796417fad0c5aa00`
-  (resolved with `gh api repos/kujolang/kujo/commits/v1.10.0`; the triage clone
-  is a newer shallow `main`, 85081bf).
+- Revision: tag v1.11.0, commit `82c79a67849d8b8c1ddf6998df3a64dea2c7aadc`
+  (resolved with `gh api repos/kujolang/kujo/tags`). Edition 11 moved the entry
+  from 1.10.0 (`5d1eeca`) to this release.
 - License MIT. TOOL `kujo`, sha256
-  `9b5e06325724f0cb1a0c1b7ce6903c42def58712f3ce1926d34aa005ef2cc519`.
+  `13ffe52404c73c9fd5ca6e679e25c65f18eb431b51715914172a4d0fad2fc255`.
 - Module: `evaluation/matched/catalogue/kujo.py` (slug `kujo`, KEY `kujo`).
 
 ## Build and launch
@@ -31,6 +31,8 @@
   0.32 s (partition) on the final run (0.80 s, edit, on an earlier identical run).
 - `check kujo --extra`: 0 failing launches, 18580 answers checked, slowest
   launch 0.32 s (edit).
+- `check kujo --extra` on 1.11.0 (edition 11): 0 failing launches, 18580
+  answers checked, slowest launch 0.28 s (partition).
 - A launch with no inputs takes about 8 ms. Nothing near the 20 s limit.
 
 ## How the tree maps to Kujo

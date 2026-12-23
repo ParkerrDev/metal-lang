@@ -2,12 +2,14 @@
 
 ## Toolchain
 
-- Source: https://github.com/lhaig/intent at 206136483a92e70b6c8235434f9c49c71b07261a
-  (no release tag; `intentc --version` prints `dev`; the newest release notes are
-  docs/releases/v0.4.0.md). Module VERSION is `dev-2061364`.
+- Source: https://github.com/lhaig/intent at c8933f0a461db854597328f609464dac695ef7d1,
+  the default branch head (edition 11; edition 6 used 2061364). The newest tag,
+  v0.4.0 (2026-07-16), is older than both commits; `intentc --version` prints
+  `dev`. Module VERSION is `dev-c8933f0`. The only change since 2061364 is in
+  `prds/`, so the compiler source is the same.
 - License: Apache-2.0.
-- TOOL `intentc` (Go 1.26 build from triage), sha256
-  a799e08f6d7ca198b08d08cf114953ffe27c1ef4258afaa1b67e17334c13b256.
+- TOOL `intentc` (`go build -o intentc ./cmd/intentc`, the Makefile's build, Go 1.26.11),
+  sha256 a7cb25cce93f617402b47a0d6bc7bb89dc1d06969e20273df6c5297105e151ad.
 - Host Rust: cargo 1.99.0, rustc 1.99.0 (from ~/.cargo/bin on PATH).
 - Module: evaluation/matched/catalogue/intent.py (slug `intent`, KEY `intent`).
 
