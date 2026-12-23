@@ -208,6 +208,34 @@ class Design(unittest.TestCase):
         self.assertNotEqual(plan("Omega", 9)["sources"], plan("Omega", 8)["sources"])
         self.assertEqual(plan("Omega", 9)["sources"], plan("Omega")["sources"])
         self.assertTrue(omega.NEXT_COMMIT.startswith(omega.NEXT_VERSION))
+
+    def test_omega_edition11_short_port(self):
+        """Edition 11 prepares Omega short {} blocks while keeping Editions 5-10 pinned."""
+        from . import omega
+        from .toolchains import files, plan
+
+        ed8 = omega.source(edition=8)
+        ed9 = omega.source(edition=9)
+        ed10 = omega.source(edition=10)
+        ed11 = omega.source(edition=11)
+        self.assertEqual(ed10, ed9)
+        self.assertEqual(ed9, omega.source())
+        self.assertEqual(files("Omega"), {"Suite.om": ed10})
+        self.assertEqual(files("Omega", 8), {"Suite.om": ed8})
+        self.assertEqual(files("Omega", 10), {"Suite.om": ed10})
+        self.assertEqual(files("Omega", 11), {"Suite.om": ed11})
+        self.assertTrue(ed11.startswith("target x86linux\nomi\nom2\n"))
+        self.assertIn("\nshort {\n", ed11)
+        self.assertNotEqual(ed11, ed10)
+        chunks = omega.kernels(edition=11)
+        self.assertEqual(list(chunks), list(TASKS))
+        for task in TASKS:
+            with self.subTest(task=task):
+                self.assertEqual(ed11.count(chunks[task]), 1)
+        self.assertNotEqual(plan("Omega", 11)["sources"], plan("Omega", 10)["sources"])
+        self.assertEqual(plan("Omega", 10)["sources"], plan("Omega")["sources"])
+        self.assertTrue(omega.SHORT_COMMIT.startswith(omega.SHORT_VERSION))
+        self.assertRegex(omega.SHORT_COMPILER, r"^[a-f0-9]{64}$")
         self.assertRegex(omega.NEXT_COMPILER, r"^[a-f0-9]{64}$")
 
     def test_metal_short_port(self):
