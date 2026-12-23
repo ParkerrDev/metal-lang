@@ -3,7 +3,7 @@ all: metal
 
 COMPILER_SOURCES := $(wildcard src/*.s) src/crc.inc native/task/runtime.s native/task/float-x86_64.s native/task/workers-x86_64.s native/task/pool-x86_64.s native/task/io-x86_64.s native/task/fs-x86_64.s native/task/proc-x86_64.s native/task/files-x86_64.s native/task/json-x86_64.s native/aarch64/ops.inc
 
-COMPILER_SOURCES += src/wasm_ops.inc native/task/codecs-x86_64.s native/task/json-spans-x86_64.s native/task/json-compact-x86_64.s
+COMPILER_SOURCES += src/dense.inc native/task/dense.s src/wasm_ops.inc native/task/codecs-x86_64.s native/task/json-spans-x86_64.s native/task/json-compact-x86_64.s
 
 # Build each tool once. The original names keep existing scripts and measurements runnable.
 metal metallang slop kern &: $(COMPILER_SOURCES)
@@ -79,7 +79,7 @@ proofs: kern
 	lean proofs/Clamp.lean
 	BEND_NO_TELEMETRY=1 bend proofs/Ownership.bend --verdict
 
-verify: test mutation select-test pq-test machine-proof micro-test order-test names-test tail-test raw-ports-test quorum-test spec-test list-test table-test geometry-test synth-test
+verify: test dense-test mutation select-test pq-test machine-proof micro-test order-test names-test tail-test raw-ports-test quorum-test spec-test list-test table-test geometry-test synth-test
 
 .PHONY: synth-test
 synth-test: kern kern-cross
@@ -698,6 +698,11 @@ build/metalfmt build/metallangfmt build/slopfmt build/kernfmt &: native/fmt/fmt.
 format-test: build/kernfmt kern kern-cross
 	python3 tests/format.py
 	python3 -B tests/short.py
+
+.PHONY: dense-test
+dense-test: build/kernfmt kern kern-cross
+	python3 -B tools/dense.py --check
+	python3 -B tests/dense.py
 
 agent-controls:
 	python3 -B -m unittest discover -s evaluation/agents

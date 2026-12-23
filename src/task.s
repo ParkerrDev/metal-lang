@@ -607,6 +607,8 @@ task_parse:
     or rax,[allow_raw]
     or rax,[laws_only]
     jnz task_policy
+    cmp qword ptr [dense_mode],0
+    jne dense_task
     mov qword ptr [task_mode],1
     mov qword ptr [t_outstanding],0
     mov qword ptr [t_state_count],0

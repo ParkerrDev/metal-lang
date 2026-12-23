@@ -207,6 +207,7 @@ _start:
     test eax,eax
     jz .Lcopy_full
     # `short {` opens a block only when the line ends there.
+    mov ecx,eax
     mov rax,r12
 1:  mov dl,[rax]
     inc rax
@@ -218,9 +219,25 @@ _start:
     je 1b
     cmp dl,10
     jne .Lcopy_full
-    mov dword ptr [short_block],1
+    mov [short_block],ecx
     jmp .Lcopy_full
 .Lnot_open:
+    # `short s, t[9] {` opens a dense block.
+    test eax,eax
+    jz 3f
+    cmp r15d,WORD
+    je 2f
+    cmp r15d,VALUE
+    je 2f
+    cmp r15d,','
+    je 2f
+    cmp r15d,'['
+    je 2f
+    cmp r15d,']'
+    jne 3f
+2:  mov dword ptr [short_word],2
+    jmp .Lcopy_full
+3:
     cmp r15d,WORD
     jne .Lcopy_full
     lea rax,[rbx+5]
@@ -258,8 +275,8 @@ _start:
     rep movsb
     cmp dword ptr [short_block],0
     je .Lformat
-    mov dword ptr [short_block],0
     call short_lines
+    mov dword ptr [short_block],0
     jmp .Lformat
 .Lfinish:
     cmp dword ptr [stack_size],0
@@ -328,7 +345,8 @@ error:
 # A short block holds one procedure per line. Keep each line and decide
 # only the space between two tokens: one between statements, after a
 # keyword and around a braced body, none inside an expression. A space
-# before ( after a value starts a new statement, so it stays.
+# before ( after a value starts a new statement, so it stays. In a dense block # is a value
+# and return needs no space before a sign.
 short_lines:
     movzx eax,byte ptr [r12]
     cmp al,32
@@ -367,8 +385,12 @@ short_lines:
     inc r12
     mov r10d,S_NOTE
     cmp al,35
-    je .Lshort_note
-    cmp word ptr [rbx],0x2f2f
+    jne 4f
+    cmp dword ptr [short_block],2
+    jne .Lshort_note
+    mov r10d,S_WORD                    # the text length
+    jmp .Lshort_space
+4:  cmp word ptr [rbx],0x2f2f
     je .Lshort_note
     mov r10d,S_TEXT
     cmp al,34
@@ -483,7 +505,7 @@ short_lines:
     cmp r8d,S_CLOSE
     je .Lshort_one
     cmp r8d,S_KEY
-    je .Lshort_one
+    je .Lshort_after
     cmp r8d,S_OP
     je .Lshort_signs
     cmp r8d,S_GROUP
@@ -496,6 +518,17 @@ short_lines:
     jne .Lshort_emit
     mov ecx,r9d
     jmp .Lshort_emit
+.Lshort_after:
+    # A dense block writes return-1 and else:x.
+    cmp r10d,S_OP
+    jne .Lshort_one
+    cmp dword ptr [short_block],2
+    jne .Lshort_one
+    cmp al,':'
+    je .Lshort_emit
+    cmp r11b,'r'
+    je .Lshort_emit
+    jmp .Lshort_one
 .Lshort_signs:
     # Two signs the author kept apart would join into a step.
     cmp r10d,S_OP

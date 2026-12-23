@@ -28,6 +28,7 @@ source native/net/transport-x86_64.s
 source native/task/arm.s
 source native/task/codecs-aarch64.s
 source native/task/codecs-x86_64.s
+source native/task/dense.s
 source native/task/files-x86_64.s
 source native/task/float-aarch64.s
 source native/task/float-x86_64.s
@@ -57,6 +58,8 @@ source src/bindings.s
 source src/bitwise.s
 source src/challenge.s
 source src/crc.inc
+source src/dense.inc
+source src/dense.s
 source src/diagnostics.s
 source src/dispatch.s
 source src/driver.s

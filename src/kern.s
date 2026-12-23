@@ -287,5 +287,6 @@ finish:
 .include "src/wasm.s"
 .include "src/wasm_simd.s"
 .include "src/short.s"
+.include "src/dense.s"
 .include "src/driver.s"
 .section .note.GNU-stack,"",@progbits

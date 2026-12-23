@@ -647,6 +647,8 @@ help:
     call wasm_finish
     jmp 2f
 .Lnative_image:
+    cmp qword ptr [dense_mode],0
+    jne 2f
     call finish_lists
     cmp qword ptr [task_mode],0
     jne 1f

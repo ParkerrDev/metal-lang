@@ -415,6 +415,19 @@ For an admitted block the list is exactly the singleton staged value, or empty o
 
 The model assumes correct name resolution, effect summaries and projection from task syntax. It does not verify the assembler implementation, nontermination, traps, the meaning of a status code or the arithmetic that produced a value. An ordinary `let` creates no writeback obligation. The [transfer argument](../proofs/Transfer.md) covers the two specific uses in the HTTP client.
 
+## Dense short blocks
+
+The [compiler for dense short blocks](../src/dense) is separate from the rest of the toolchain and has no machine-checked model. It decides by range analysis which overflow, bounds and divisor checks cannot fail, so a mistake there could remove a check that is needed. These controls stand in for a proof:
+
+* An [independent interpreter](../tests/dense_model.py) defines each construct. [Random programs](../tests/dense_random.py) must give its result or stop where it stops, with inputs at the limits of the integer range and constants near 2^62 and 2^63.
+* The same random `main` procedures go through this compiler and the ordinary one, and both executables must print the same bytes.
+* The registers that each runtime routine overwrites are derived from its source and compared with the masks in the allocator.
+* Texts end at every distance from an unmapped page, because the vector loops read whole blocks.
+* Changed images fail their checksum before reading input. Damaged sources end with a diagnostic.
+* `tools/dense.py --check` translates the compiler's source again and compares it with the checked-in assembly.
+
+Run `make dense-test`. Set `DENSE_SECONDS=60` for a longer search. The controls found real faults during development, including two wrong register masks and range bounds that failed above 2^62. Treat the form as tested, not proved.
+
 ## Checked slices
 
 The [pure program](../examples/slice_bounds.kn) computes a signed end position or -1. Its [six independent claims](../examples/slice_bounds.laws.kn) include acceptance of empty and full ranges, completeness for all valid inputs and impossibility of accepting a negative offset or length. Run both the build and the differential checks from the repository root.

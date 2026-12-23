@@ -309,6 +309,65 @@ proc zeros(a) {
 
 The [rewriter](../src/short.s) runs before lexing and adds no code generation. The [tests](../tests/short.py) compare 3,200 random procedures with their expected expansion byte for byte, run examples on x86-64 and AArch64 with and without `--opt`, check that both forms give identical executables, check each diagnostic and its line, damage 1,500 sources to check that the rewriter always stops with a diagnostic, and check that formatted text keeps its meaning.
 
+## Dense short blocks
+
+A `short` line that also names a text or a scratch table opens a *dense* block. It is a smaller language for kernels over one number or one text, with counted loops, reductions and its own optimizing backend. It works in `--io` executables for x86-64 Linux. Every other target and output mode refuses it with E09, so use a plain `short` block or `proc` for portable code.
+
+```metal
+task {
+  buf out[64];
+  short s, t[257] {
+    zeros while a>0:a/=5 b+=a
+    digits sum a=s if a>47&&a<58:a-48
+    kinds for a=s t.a=1 sum b=257:t.b
+    mirror all a=#/2:s.a==s[#-1-a]
+  }
+
+  proc main() {
+    let x = arg(2);
+    let n = putnum(out, 0, match parse64(arg(1)) {
+      0: zeros(parse64(x)), 1: digits(x), 2: kinds(x), _: mirror(x),
+    });
+    out[n] = 10;
+    write(1, out, 0, n + 1);
+    return 0;
+  }
+}
+```
+
+With the arguments `1 a12b` it prints 3, and with `0 100` it prints 24.
+
+The header is `short s {` or `short s, t[257] {`. The first name is the text and the second is the scratch table, whose capacity is 1 to 65,536 words. The table is zero at the start of each procedure that mentions it, so no result can depend on an earlier call.
+
+* **A procedure** is a name and a body on one line. It takes the text if the line mentions `s` or `#`, and otherwise one number, `a`. Write `name(a,b)` or `name(s)` to give the parameters yourself.
+* **Registers** are the single letters except the two header names. Each starts at zero and is mutable, parameters included. The first mention of a register must be the lowest free letter, so a mistyped letter is an error.
+* **The text** has `#` bytes. `s.a` is byte `a` for a register or a number and `s[a-1]` takes any expression. The table reads the same way.
+* **A body** is one statement, several between `:` and `;`, or several in braces. The end of the line closes every open body, and so does the result.
+* **The result** is a final expression. If there is none, it is the register assigned last. Use `return` to leave early.
+* **Assignments** are `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `++`, `--`, `x max=e` and `x min=e`. `a=b=1` sets both.
+* **Values** also include `c?a:b` and `abs(e)`. A condition assigned to a register or given as the result of a procedure becomes 1 or 0. Anywhere else a condition and a number do not mix.
+
+A counted loop evaluates its bounds once. Its register is new to the loop, read-only inside it and has no value after it.
+
+| Header | Walks |
+| --- | --- |
+| `for a=n` | 0 up to but not including `n` |
+| `for a=2..n` | 2 up to but not including `n` |
+| `for a=2..=n` | 2 through `n` |
+| `for a=0..n by 3` | every third number |
+| `for a=s` | the bytes of the text |
+| `for a,b=s` | positions in `a` and bytes in `b` |
+
+A reduction is a loop with a value: `sum`, `count`, `max`, `any` or `all`, then headers, optional `if` filters, a colon and the value. `sum a=1..=3 for b=a..4:a*b` nests two loops. Statements can stand between the colon and the value. `max` starts from zero. `any` and `all` stop at the first element that decides them.
+
+`main()` and other `proc` declarations use the ordinary syntax with a reduced set of operations: `let`, `var`, `if`, `while`, `return`, `arg(i)`, `argc()`, `parse64(text)`, `len(buf)`, `putnum(buf, at, n)`, `write(1, buf, 0, n)` and `match` on a number, whose arms count up from 0 and end with `_`. Here `arg(i)` names the argument in place and copies nothing. The task holds only its buffers, one dense block and these procedures. Comments inside the dense block start with `//`, because `#` is a value there.
+
+Arithmetic, indices and parsing are checked exactly as elsewhere in a task: an overflow, a zero divisor, `-9223372036854775808%-1`, an index out of range or malformed input stops the process with status 2. The compiler removes a check only after its range analysis has shown that it cannot fail.
+
+The [compiler for this form](../src/dense) reads the source, computes ranges, assigns registers, improves the result and writes the image. It is written in a small subset of Python that [a translator](../tools/dense.py) turns into the checked-in assembly, so building Metal needs no Python. `--opt` changes nothing, since the backend always optimizes. A check that can fail stays even if the program never uses the value.
+
+The [tests](../tests/dense.py) run random procedures against an [independent interpreter](../tests/dense_model.py) and compare results and stops. They use limits of the integer range, texts at every distance from an unmapped page and random `main` procedures. They also damage sources to check that the compiler always ends with a diagnostic. This is testing, not a proof: the backend has no machine-checked model, unlike the parts listed in [verification](verification.md).
+
 ## Rules
 
 * Declare globals first. A `buf` stores bytes or declared records, a `words` array stores numeric values in eight-byte slots and a global `var` stores one numeric value. A [bounded map](#bounded-maps) stores unsigned key and value pairs. Use `words samples:f32[8];` or `var sum:f64;` to specify a floating type. Storage starts at zero. The runtime requests one private anonymous mapping capped at 512 MiB including alignment. The working set depends on touched pages. A successful reservation cannot guarantee future physical memory availability.

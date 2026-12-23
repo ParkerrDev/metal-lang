@@ -655,6 +655,8 @@ short_expand:
     mov rsi,offset source
 1:  cmp rsi,r12
     jae .Lsp_none
+    call sp_dense
+    je .Lsp_dense
     call sp_opener
     je .Lsp_some
 2:  cmp rsi,r12
@@ -664,6 +666,8 @@ short_expand:
     cmp al,10
     jne 2b
     jmp 1b
+.Lsp_dense:
+    mov qword ptr [dense_mode],1
 .Lsp_none:
     mov rsi,r12
     done
