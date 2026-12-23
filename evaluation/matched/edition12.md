@@ -17,8 +17,9 @@ Edition 11 joins the earlier editions in [frozen.json.gz](frozen.json.gz), with 
 ## A bias in earlier editions
 
 Before each launch of a catalogue entry, the collector in editions 6 to 11 checked the
-digest of that entry's toolchain. That means reading and hashing a compiler of up to
-hundreds of megabytes just before the timed launch, on the same CPU. The hash was outside
+digest of that entry's toolchain. That means reading and hashing one file just before the
+timed launch, on the same CPU: 20 MB at the median, 19 MB for Sweat, 18 MB for BuildLang,
+1.4 MB for H0 and up to 355 MB. The hash was outside
 the timed interval, but it replaced the contents of the processor's caches, so the launch
 that followed started cold. Entries outside the catalogue, among them C, Rust, Omega and
 Metal, had no such step.
@@ -59,6 +60,9 @@ author prepared its port.
 - The [port](short.py) prints each shared tree through general rewrites: counted loops,
   reductions, conditional values and direct use of the text's length. No rewrite refers to
   a task. Algorithms, loop order and early exits are those of the shared tree.
+- The form has single-letter registers only, so the port cannot keep the names of the shared
+  trees as most ports do. That can save tokens over a named variable. The same was true of the short
+  form that editions 8 to 11 measured.
 - A loop that clears a constant range of the table is left out when the table is still zero
   there. This applies to six programs, the same six in which Sweat's port leaves it out.
 - The compiler removes an overflow, bounds or divisor check only when range analysis shows that it
