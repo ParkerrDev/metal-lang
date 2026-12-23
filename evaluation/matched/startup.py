@@ -29,8 +29,8 @@ ANSWER = b"28\n"
 
 def samples(edition=EDITION):
     """Measured launches per entry and session. The leaders differ by a few microseconds,
-    so edition 12 takes five times the samples of the editions before it."""
-    return 100 if edition >= 12 else 20
+    so edition 12 takes fifteen times the samples of the editions before it."""
+    return 300 if edition >= 12 else 20
 
 
 BLOCKS = samples()

@@ -44,8 +44,9 @@ editions stay as they were measured.
 
 ## Startup samples
 
-The leaders in startup differ by a few microseconds. Edition 12 takes 100 measured launches
-per entry and session instead of 20. The method is otherwise the same.
+The leaders in startup differ by about 2 µs in 280, which 20 launches per session cannot
+resolve. Edition 12 takes 300 measured launches per entry and session. The number was fixed
+after a trial on five entries and before the collection. The method is otherwise the same.
 
 ## Metal
 
