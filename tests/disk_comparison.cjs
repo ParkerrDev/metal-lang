@@ -193,7 +193,7 @@ assert.equal(location.searchParams.has("rows"), false);
 const peers = get("peer").options.map(item => item.value);
 assert.equal(new Set(peers).size, peers.length);
 assert.ok(!peers.includes("ZeroLang") && !peers.includes("Objective-C"));
-for (const name of ["TypeScript", "Kotlin", "C#", "PHP", "Lean", "Zero", "ObjC", "AWK", "Scala", "H"]) {
+for (const name of ["TypeScript", "Kotlin", "C#", "PHP", "Lean", "Zero", "ObjC", "AWK", "Scala", "H", "Ultra"]) {
   assert.ok(peers.includes(name), name);
   const entry = name === "Zero" ? "ZeroLang" : name === "ObjC" ? "Objective-C" : name;
   get("peer").value = name;

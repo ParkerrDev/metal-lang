@@ -78,6 +78,7 @@ MODULES = (
     "sweat",
     "tacit",
     "truss",
+    "ultra",
     "ultraviolet",
     "vera",
     "vibelang",

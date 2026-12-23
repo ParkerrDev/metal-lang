@@ -20,7 +20,7 @@ const languages = (() => {
     Haskell: "haskell.svg", HolyC: "holyc.png", D: "d.ico", Elixir: "elixir.svg", R: "r.svg",
     Cobalt: "co.png", Julia: "julia.svg", Dart: "dart.svg", Rails: "rails.svg", Mojo: "mojo.ico",
     Java: "java.svg", "C#": "csharp.svg", Crystal: "crystal.svg", Fortran: "fortran.svg",
-    Nim: "nim.svg", OCaml: "ocaml.svg", Perl: "perl.svg", V: "vlang.svg", H: "hlang.png",
+    Nim: "nim.svg", OCaml: "ocaml.svg", Perl: "perl.svg", V: "vlang.svg", H: "hlang.png", Ultra: "ultra.svg",
     Codon: "codon.png", Scheme: "scheme.ico", Lisp: "lisp.svg",
     "Bash/Shell": "bash.svg", "F#": "fsharp.svg", "Visual Basic (.NET)": "visualbasic.svg",
     Scala: "scala.svg", AWK: "awk.svg", Vala: "vala.svg", Ada: "ada.svg", Pascal: "pascal.svg", Tcl: "tcl.svg",

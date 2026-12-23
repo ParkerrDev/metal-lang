@@ -2,14 +2,14 @@
 
 Move every entry with a newer release since [edition 11](edition11.md) to that release,
 give Metal a new [dense short form](../../docs/tasks.md#dense-short-blocks), and correct a
-measurement bias against the catalogue entries. The field keeps its 93 entries.
+measurement bias against the catalogue entries. Add [Ultra](#ultra), for 94 entries.
 
 Keep the same 96 programs, 24 families, scoring and memory method.
-Build every executable fresh, recheck it and collect fresh trials for all 93 entries.
+Build every executable fresh, recheck it and collect fresh trials for all 94 entries.
 Each session uses a warmup and four measured launches per program and entry.
-That gives 17,856 warmups and 71,424 measured launches across two sessions.
-Run startup and extra answer checks separately. The 92 elapsed comparisons
-against C form the planned family. All 4,278 pairwise comparisons are exploratory.
+That gives 18,048 warmups and 72,192 measured launches across two sessions.
+Run startup and extra answer checks separately. The 93 elapsed comparisons
+against C form the planned family. All 4,371 pairwise comparisons are exploratory.
 
 Edition 11 joins the earlier editions in [frozen.json.gz](frozen.json.gz), with the
 [version rule](edition11.md#version-rule) unchanged.
@@ -73,6 +73,23 @@ author prepared its port.
 - The form produces x86-64 Linux executables only. On other targets Metal still needs
   the ordinary form, so these results do not describe Metal on AArch64 or WebAssembly.
 - The backend is tested but not proved. See its [scope](../../docs/verification.md#dense-short-blocks).
+
+## Ultra
+
+[UltraLang](https://ultra.leostera.dev/) is a systems language written for coding agents. The
+[port](catalogue/ultra.py) uses [v0.83.0](https://github.com/leostera/ultralang/releases/tag/v0.83.0),
+revision 53fae9faa2dcff69c7b78df326841ebe537624a0. A v0.84.0 tag exists without a published
+build. The download matches the release's checksums.
+
+- That release has two compilers. This entry uses the self-hosted one, `ultrac build --native`,
+  which writes a static executable without a C toolchain. The other, `ultra build`, uses
+  Cranelift and links libc. In a short trial both computed at about the same speed, and the
+  self-hosted build started in 217 µs against 476 µs. Every answer was right with both.
+- Signed overflow wraps, an index out of range reads 0 and dividing by zero gives 0, with no
+  check to turn on. Metal stops the program in all three cases, so equal times are not equal
+  guarantees.
+- Ultra has no `/=` or `%=`, so those updates are plain assignments. All other statements are
+  those of the shared trees.
 
 ## Updated entries
 
