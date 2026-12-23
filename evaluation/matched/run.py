@@ -200,6 +200,17 @@ def protocol(edition=EDITION):
         })
     if edition >= 10:
         manifest["scripts"]["edition10.md"] = sha((HERE / "edition10.md").read_bytes())
+    if edition in (9, 10):
+        # Preserve Editions 9 and 10 Omega source emitter and toolchains from 8cc317ddf.
+        manifest["scripts"].update({
+            "omega.py": "2aa9c08b9f22e19ac88bbb9f25c6701c1425f6dfe4d4f1761a596853aca24165",
+            "toolchains.py": "b7104ec4948c019d61f71a0af2319debc5b8fdc71bde80f7e7541af4b3b32957",
+        })
+    if edition == 10:
+        # Preserve Edition 10 collector from 8cc317ddf.
+        manifest["scripts"]["run.py"] = (
+            "2e17f7add2d7d2b4df507dbe9224aed5b934b2fda8d4fe8f8deb16ae5a0c3755"
+        )
     return manifest
 
 
