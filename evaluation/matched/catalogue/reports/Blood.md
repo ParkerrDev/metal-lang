@@ -1,5 +1,9 @@
 # Blood port
 
+Edition 12 runs this port unchanged on 0.0.20 (revision `aca318dd3399d2e5fd63f1c4ac201eb34419c615`, tool
+sha256 `f54cf4814a6193ece63b8525ee6fb782a3195273b76768053d1bf0027186eed7`), the official release
+build checked against its published digest. The notes below describe 0.0.19, which edition 11 used.
+
 Module: `evaluation/matched/catalogue/blood.py` (slug `blood`, KEY `blood`).
 
 Blood is Anomaly's systems language: native code through LLVM, ownership

@@ -137,7 +137,7 @@
       matchedPairs.length + " pairs. A direction requires adjusted p ≤ 0.05, an interval excluding 1 and agreement in both sessions.",
     "With no ties, the strictest cutoff against C needs " + data.sensitivity.needed + " families in one direction. At an 80% chance of a family win, sign-test power is " +
       (data.sensitivity.power[0]*100).toFixed(1) + "%. Related tasks and common drivers may violate independence. The project selected these workloads on one shared host. Results do not establish a general winner.",
-    "Blood is a native release build with the Blood 0.0.19 compiler. Editions 2 to 10 ran Blood’s bawk on AWK source instead. ZeroLang uses the archived 0.3.4 compiler. Token measures count generated functions, excluding shared drivers. Memory, CPU, token counts, filtered views and frontier membership are descriptive."
+    "Blood is a native release build with the Blood 0.0.20 compiler. Editions 2 to 10 ran Blood’s bawk on AWK source instead. ZeroLang uses the archived 0.3.4 compiler. Token measures count generated functions, excluding shared drivers. Memory, CPU, token counts, filtered views and frontier membership are descriptive."
   ];
   if (data.startup) {
     const info=data.startup, risks=conditions(info.host);

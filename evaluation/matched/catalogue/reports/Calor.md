@@ -1,5 +1,8 @@
 # Calor port
 
+Edition 12 runs this port unchanged on 0.35.0 (revision `8f992a6179ba8e25f33307f9c940fc461d0d87c6`, tool
+sha256 `2945818f20ffbbc96990c92818e47c1be714a6aebea110dd4d2543e40a3165c4`), the published NuGet tool. The notes below describe 0.34.0, which edition 11 used.
+
 Edition 11: the generated C# or F# now builds as net11.0 with the system SDK 11.0.101 and launches on the .NET 11.0.1 runtime, like the C#, F# and Visual Basic entries. The notes below describe the Edition 10 build on .NET 10.
 
 Module: `evaluation/matched/catalogue/calor.py` (slug `calor`, KEY `calor`).

@@ -211,20 +211,20 @@ class Design(unittest.TestCase):
         self.assertEqual(plan("Omega", 9)["sources"], plan("Omega")["sources"])
         self.assertTrue(omega.NEXT_COMMIT.startswith(omega.NEXT_VERSION))
 
-    def test_omega_edition11_short_port(self):
-        """Edition 11 runs OM-2 on v1.3.0; the short {} port waits for a public compiler."""
+    def test_omega_short_port_waits(self):
+        """Edition 12 runs OM-2 on v1.5.0; the short {} port waits for a public compiler."""
         from . import omega
         from .toolchains import files, plan
 
         ed8 = omega.source(edition=8)
         ed10 = omega.source(edition=10)
-        ed11 = omega.source(edition=11)
+        ed12 = omega.source(edition=12)
         short = omega.source(edition=omega.OMEGA_SHORT)
-        self.assertEqual(ed11, ed10)
+        self.assertEqual(ed12, ed10)
         self.assertEqual(ed10, omega.source())
         self.assertEqual(files("Omega", 8), {"Suite.om": ed8})
-        self.assertEqual(files("Omega", 11), {"Suite.om": ed11})
-        self.assertGreater(omega.OMEGA_SHORT, 11)
+        self.assertEqual(files("Omega", 12), {"Suite.om": ed12})
+        self.assertGreater(omega.OMEGA_SHORT, 12)
         self.assertTrue(short.startswith("target x86linux\nomi\nom2\n"))
         self.assertIn("\nshort {\n", short)
         chunks = omega.kernels(edition=omega.OMEGA_SHORT)
@@ -232,22 +232,22 @@ class Design(unittest.TestCase):
         for task in TASKS:
             with self.subTest(task=task):
                 self.assertEqual(short.count(chunks[task]), 1)
-        self.assertEqual(plan("Omega", 11)["sources"], plan("Omega", 10)["sources"])
+        self.assertEqual(plan("Omega", 12)["sources"], plan("Omega", 10)["sources"])
         for commit, version, compiler in (
             (omega.SHORT_COMMIT, omega.SHORT_VERSION, omega.SHORT_COMPILER),
             (omega.LATEST_COMMIT, omega.LATEST_VERSION, omega.LATEST_COMPILER),
         ):
             self.assertTrue(commit.startswith(version))
             self.assertRegex(compiler, r"^[a-f0-9]{64}$")
-        self.assertIn(omega.LATEST_COMMIT, (Path(__file__).parent / "edition11.md").read_text())
+        self.assertIn(omega.LATEST_COMMIT, (Path(__file__).parent / "edition12.md").read_text())
 
     def test_metal_short_port(self):
-        """Edition 8 measures short procedures. Earlier editions keep the port they measured."""
+        """Edition 12 measures dense short procedures. Earlier editions keep the port they measured."""
         import subprocess
 
         from . import build, emit, short
         from .ports import kernel, source
-        from .run import PEAK, protocol
+        from .run import PEAK, frozen, protocol
         from .toolchains import files, plan
 
         text = source("Metal")
@@ -257,7 +257,7 @@ class Design(unittest.TestCase):
         for i, task in enumerate(TASKS):
             with self.subTest(task=task):
                 row = kernel("Metal", task, i)
-                self.assertTrue(row.startswith(f"q{i}(a) "))
+                self.assertTrue(row.startswith(f"q{i} "))
                 self.assertNotIn("\n", row)
                 self.assertEqual(text.count("    " + row + "\n"), 1)
         self.assertEqual(text.count("write(1, out, 0, o);"), 2)
@@ -267,7 +267,9 @@ class Design(unittest.TestCase):
             self.assertEqual(files("Metal", edition), {"Suite.kn": emit.source("Metal")})
             self.assertFalse({"short.py", PEAK.name, "edition8.md"} & set(protocol(edition)["scripts"]))
             self.assertNotIn("memory", protocol(edition))
-        self.assertEqual(plan("Metal", 8), plan("Metal"))
+        # Editions 8 to 11 measured the earlier short procedures, kept in the frozen plans.
+        old = {frozen(edition)["plans"]["Metal"]["sources"]["Suite.kn"] for edition in (8, 9, 10, 11)}
+        self.assertNotIn(plan("Metal")["sources"]["Suite.kn"], old)
         for edition in (8, 9, 10):
             self.assertLessEqual({"short.py", PEAK.name, "edition8.md"}, set(protocol(edition)["scripts"]))
         formatter = Path("build/metalfmt")
@@ -685,23 +687,25 @@ class Publication(unittest.TestCase):
                 startup.validate(gzip.compress(json.dumps(corrupted).encode()), batch, digest)
             rows = corrupted["rows"]
             field = field_for(batch["protocol"]["edition"])
-            self.assertEqual(len(rows), len(field) * 2 * 21)
+            count = startup.samples(batch["protocol"]["edition"])
+            self.assertEqual(values["blocks"], count)
+            self.assertEqual(len(rows), len(field) * 2 * (count + 1))
             self.assertEqual(set(values["ms"]), set(field))
             for session in (1, 2):
                 blocks = [
-                    [r[2] for r in rows if r[:2] == [session, i]] for i in range(20)
+                    [r[2] for r in rows if r[:2] == [session, i]] for i in range(count)
                 ]
-                for i in range(0, 20, 2):
+                for i in range(0, count, 2):
                     self.assertEqual(blocks[i], blocks[i + 1][::-1])
             with self.assertRaises(ValueError):
-                startup.summarize(rows[:-1], field, field)
+                startup.summarize(rows[:-1], field, field, count)
             with self.assertRaises(ValueError):
-                startup.summarize([rows[1], rows[0], *rows[2:]], field, field)
+                startup.summarize([rows[1], rows[0], *rows[2:]], field, field, count)
             rows[0][3] *= 10000
-            self.assertEqual(startup.summarize(rows, field, field), values["ms"])
+            self.assertEqual(startup.summarize(rows, field, field, count), values["ms"])
             rows[0][-1] = "0" * 64
             with self.assertRaises(ValueError):
-                startup.summarize(rows, field, field)
+                startup.summarize(rows, field, field, count)
 
     def test_navigation(self):
         import re

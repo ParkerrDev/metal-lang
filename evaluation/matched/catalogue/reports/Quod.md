@@ -1,5 +1,9 @@
 # Quod port
 
+Edition 12 runs this port unchanged on 1.6.0 (revision `eda4ff014ce7935b87e614205181cebbeeb63c51`, tool
+sha256 `63c51c88b228fc91fd4010b6bcea485b13e824c99fa7219ac016e12e3aa8b8bc`), the official release
+build checked against its published digest. The notes below describe 1.5.1, which edition 11 used.
+
 Module: `evaluation/matched/catalogue/quod.py` (slug `quod`, KEY `quod`).
 
 ## Toolchain

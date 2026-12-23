@@ -1,5 +1,9 @@
 # Faber port
 
+Edition 12 runs this port unchanged on 1.42.0 (revision `99042d2082163fd075693d37988b6843fa24ebf2`, tool
+sha256 `f54fbc4b5e02f7ed4ae10adc33a8810cbe3604fd4dfcd751c44d5c676372454c`), the official release
+build checked against its published digest. The notes below describe 1.41.0, which edition 11 used.
+
 Module: `evaluation/matched/catalogue/faber.py` (slug `faber`, KEY `faber`).
 
 ## Toolchain

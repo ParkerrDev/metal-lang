@@ -1,5 +1,9 @@
 # Hot port
 
+Edition 12 runs this port unchanged on 3.0.28 (revision `063b1e57b69df93fd6376778037f8d0bc72b8744`, tool
+sha256 `c55480937dc15368257b59de2f950d8c27976e9f88981159971078bb15ca4470`), the official release
+build checked against its published digest. The notes below describe 3.0.27, which edition 11 used.
+
 Module: `evaluation/matched/catalogue/hot.py` (slug `hot`, KEY `hot`).
 
 ## Toolchain

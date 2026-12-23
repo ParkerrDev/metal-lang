@@ -1,5 +1,9 @@
 # LLMLang port
 
+Edition 12 runs this port unchanged on 2.0.2 (revision `b31b493ba7f7a5fdbd19c15dbf110fed1d3ab8ff`, tool
+sha256 `cd3738602d102386bae75ef4ed8e270dc154a6f58700fa688689fdc56f3368da`), the official release
+build checked against its published digest. The notes below describe 2.0.0, which edition 11 used.
+
 ## Toolchain
 
 - llmlang 2.0.0 (`llmlang --version`, LLVM 22.1.8 built in), the official

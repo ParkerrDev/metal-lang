@@ -1,5 +1,9 @@
 # Agentica port
 
+Edition 12 runs this port unchanged on 0.49.0 (revision `4c91f4e9b3475dd78ba69b599cd033591deb1461`, tool
+sha256 `7bf2dc00ea6869dd3fc20d603843173143183d9f7806032e1003ef42cda5731e`), the official release
+build checked against its published digest. The notes below describe 0.48.0, which edition 11 used.
+
 ## Toolchain
 
 - Agentica 0.48.0, the official prebuilt release `agentica-0.48.0-linux-x86_64.tar.gz`

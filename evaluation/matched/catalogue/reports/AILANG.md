@@ -1,5 +1,9 @@
 # AILANG port
 
+Edition 12 runs this port unchanged on 1.5.0 (revision `7e86a513ee1b3e72ca0ccd7cb8b7831d3ab1096e`, tool
+sha256 `6db424358b5fcbd5320706c6b3cd2541f59f837aed01a7d333f117ab36242fa2`), the official release
+build checked against its published digest. The notes below describe 1.4.1, which edition 11 used.
+
 Module: `evaluation/matched/catalogue/ailang.py` (slug `ailang`).
 
 ## Toolchain
