@@ -16,7 +16,9 @@ for (const [n, links] of Object.entries(groups)) {
     assert.ok(study.rows.some(([name]) => languages.language(name) === languages.language(n)), n + " " + area);
   }
 }
-assert.equal(Object.keys(overall).length, 94);
+const field = fs.readFileSync(path.join(__dirname, "../docs/matched-overall.csv"), "utf8").trim().split("\n");
+assert.ok(field.length > 94);
+assert.equal(Object.keys(overall).length, field.length - 1);
 for (const lang of Object.keys(overall)) {
   const mark = languages.marks[languages.mark(lang)];
   assert.ok(mark, lang);
