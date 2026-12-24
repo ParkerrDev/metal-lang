@@ -179,6 +179,8 @@ def package(folder, entries, raw):
         checkout = required(name.upper() + "_ROOT")
         names = sorted(p.name for p in checkout.glob("LICENSE*") if p.is_file()) + ["NOTICE"]
         terms = [(checkout / n).read_bytes() for n in names if (checkout / n).is_file()]
+        if not any(terms):
+            raise ValueError(f"no license in {checkout}")
         contents[f"native/licenses/{ext}.txt"] = b"\n".join(terms)
     contents["native/manifest.json"] = (json.dumps(meta, indent=2) + "\n").encode()
     buf = io.BytesIO()
