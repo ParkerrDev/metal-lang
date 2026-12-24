@@ -454,7 +454,8 @@ class WrongAnswer(RuntimeError):
 
 
 def test(name, root, work, log):
-    """Build the port and check all 18,580 answers, inside the sandbox."""
+    """Build the port and check all 18,580 answers, inside the sandbox and without the clone."""
+    shutil.rmtree(work / "clone", ignore_errors=True)
     build = root.parent / "build"
     build.mkdir(exist_ok=True)
     if name in NATIVE:

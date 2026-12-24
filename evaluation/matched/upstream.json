@@ -45,7 +45,7 @@
  "Gig": {"repo": "UBIDECO/gig", "tag": "v(\\d+\\.\\d+\\.\\d+)", "build": ["zig build -Dno-lib", "rm -rf .zig-cache"], "take": {".": "."}},
  "Koru": {"repo": "korulang/koru", "build": ["\"$KORU_ZIG\" build", "rm -rf .zig-cache"], "take": {".": "."}},
  "Agentica": {"tag": "(\\d+\\.\\d+\\.\\d+)", "asset": "agentica-{v}-linux-x86_64.tar.gz"},
- "AICore": {"build": ["cargo build --release"], "take": {"target/release/aic": "aic"}},
+ "AICore": {"build": ["cargo build --release"], "take": {"target/release/aic": "aic", "std": "std"}},
  "AILANG": {"tag": "v(\\d+\\.\\d+\\.\\d+)", "asset": "linux.x64.ailang.tar.gz"},
  "Astra": {"build": ["cargo build --release"], "take": {"target/release/astra": "astra"}},
  "Aver": {"tag": "v(\\d+\\.\\d+\\.\\d+)", "build": ["cargo build --release --locked"], "take": {"target/release/aver": "aver", "aver-rt": "aver-rt"}},

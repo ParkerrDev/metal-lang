@@ -266,6 +266,7 @@ def files():
 
 
 def build(folder, tools):
-    """Release build: aic picks O2 and links the runtime with clang."""
-    step([tools / TOOL, "build", "suite.aic", "--release", "-o", "suite"], cwd=folder)
+    """Release build: aic picks O2 and links the runtime with clang. The library lies beside aic."""
+    env = {"AIC_STD_ROOT": str(tools / "std")}
+    step([tools / TOOL, "build", "suite.aic", "--release", "-o", "suite"], cwd=folder, env=env)
     return ["suite"]
