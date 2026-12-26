@@ -53,3 +53,13 @@ test "$(qemu-aarch64-static "$d/aarch64" -1)" = -1
 Run the relevant controls with their documented prerequisites. Use `make solver` for Z3, `make cross-test` for Linux, `make raw-ports-test` and `make machine-proof` for modeled instructions, `make desktop-test` for format and bridge checks, and `python3 -B -m bench.desktop --build-only` for a replay bundle. Extend `tests/targets.py` and the matching workflow when adding a real target.
 
 Test input extremes, bad arity, traps, corrupted artifacts and the portable result on both old and new targets. Keep the original test oracle independent. Record source revision, tool versions, precise CPU and OS, artifact hashes and replay results. Label each result as built, inspected, emulated or run on hardware. A checksum covers integrity, and a source proof covers its stated model. Neither proves that the emitter or device implements that model. Publish only the support level demonstrated.
+
+## Count architectures consistently
+
+Report native CPU instruction sets separately from OS combinations, compiler
+hosts, accelerator examples and virtual machines. On checkouts with
+`evaluation/assurance`, run `make rsi-assurance rsi-targets desktop-test`
+and `python3 -B -m bench.desktop` after building the cross tools. Record
+the execution environment for each result. Distinguish artifact inspection,
+ABI emulation and a program running under its target OS. A shipment share
+or browser usage share cannot establish the installed device count.

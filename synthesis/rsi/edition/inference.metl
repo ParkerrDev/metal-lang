@@ -1,0 +1,38 @@
+  proc measure(compiled) {
+    let begin=tick();
+    var f=0;
+    var digest=0;
+    while f<65536 {
+      var decision=0;
+      if compiled==0 { decision=predictOrder(f); }
+      else { decision=compiledOrder(f); }
+      digest+=decision*(f+1);
+      f+=1;
+    }
+    let elapsedNs=tick()-begin;
+    if digest!=totals[0] { fail("inconsistent prediction"); }
+    return elapsedNs;
+  }
+
+  proc main() {
+    orders[0]=27; orders[1]=30; orders[2]=39;
+    orders[3]=45; orders[4]=54; orders[5]=57;
+    var f=0;
+    while f<65536 {
+      let reference=predictOrder(f);
+      if compiledOrder(f)!=reference { fail("specialization changed prediction"); }
+      totals[0]=totals[0]+reference*(f+1);
+      f+=1;
+    }
+    say("table inference { round interpreted_ns compiled_ns checksum");
+    var i=0;
+    while i<8 {
+      elapsed[i%2]=measure(i%2);
+      elapsed[1-i%2]=measure(1-i%2);
+      fieldValue(i); fieldValue(elapsed[0]); fieldValue(elapsed[1]); say(totals[0]);
+      i+=1;
+    }
+    say("}");
+    return 0;
+  }
+}

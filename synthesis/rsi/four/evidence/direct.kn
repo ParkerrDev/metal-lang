@@ -1,0 +1,24 @@
+table neighborhood { iteration training better best dev
+0 42208184920 0 42208184920 3858249734
+}
+table neighborhood_check { steps original_accepts original_promotions seedstate validation setup_ns search_ns
+115711 41 11 492316980 3857836688 386199440 953147723
+}
+table terminal { position parent selected
+0 280 280
+1 1309 0
+2 288 288
+3 1328 1328
+4 1588 1325
+5 1299 1605
+6 1616 1537
+7 1166 1102
+8 992 1547
+9 1537 1613
+10 1067 1170
+11 0 0
+12 288 288
+13 1174 1134
+14 778 0
+15 0 0
+}

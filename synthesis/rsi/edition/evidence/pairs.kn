@@ -1,0 +1,11 @@
+table timing { pair grouped_ms cached_ms
+1 9410 410
+2 7225 424
+3 6082 400
+4 10554 406
+5 6502 443
+6 11520 493
+}
+table footprint { grouped_kib cached_kib attempts
+7988 8228 258211
+}

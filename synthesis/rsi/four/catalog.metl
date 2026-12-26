@@ -1,0 +1,134 @@
+  proc consider(f,op,a,b,value) {
+    let k=4*layers+op;
+    attempts[k]=attempts[k]+1;
+    if cost[f]/16<layers { return 0; }
+    let p=4*f+op;
+    if first[p]==0 { first[p]=attempts[k]; }
+    if value<cost[f] {
+      cost[f]=value;
+      rule[f]=op*4294967296+a*65536+b;
+    }
+    return 0;
+  }
+
+  proc extend(d) {
+    var i=start[d-1];
+    while i<start[d] {
+      let x=signatures[i];
+      consider(65535-x,0,x,0,cost[x]+16);
+      i+=1;
+    }
+    var l=0;
+    while 2*l<d {
+      let r=d-l-1;
+      i=start[l];
+      while i<start[l+1] {
+        let a=signatures[i];
+        var j=start[r];
+        if r==l { j=i+1; }
+        while j<start[r+1] {
+          let b=signatures[j];
+          let c=cost[a]+cost[b]+17;
+          let common=bit(a,b);
+          consider(common,1,a,b,c);
+          consider(a+b-common,2,a,b,c);
+          consider(a+b-2*common,3,a,b,c);
+          j+=1;
+        }
+        i+=1;
+      }
+      l+=1;
+    }
+    prefix[d]=constructors;
+    i=0;
+    while i<4 { constructors+=attempts[d*4+i]; i+=1; }
+    i=0;
+    while i<65536 {
+      if cost[i]/16==d { signatures[used]=i; used+=1; }
+      i+=1;
+    }
+    start[d+1]=used;
+    if used==start[d] { fail("incomplete closure"); }
+    return 0;
+  }
+
+  proc catalog() {
+    var i=0;
+    while i<65536 {
+      cost[i]=999;
+      if i==0 || i==43690 || i==52428 || i==61680 || i==65280 || i==65535 {
+        cost[i]=0;
+        signatures[used]=i;
+        used+=1;
+      }
+      i+=1;
+    }
+    start[1]=used;
+    while used<65536 && layers<14 { layers+=1; extend(layers); }
+    if used!=65536 { fail("missing tree"); }
+    return 0;
+  }
+
+  proc essential(f) {
+    var step=1;
+    while step<=8 {
+      var i=0;
+      var diff=0;
+      while i<16 {
+        if bit(i,step)==0 && bit(shr(f,i),1)!=bit(shr(f,i+step),1) { diff+=1; }
+        i+=1;
+      }
+      if diff==0 { return 0; }
+      step*=2;
+    }
+    return 1;
+  }
+
+  proc orbit(f,mark) {
+    var a=1;
+    while a<=8 {
+      var b=1;
+      while b<=8 {
+        var c=1;
+        while c<=8 {
+          if a!=b && a!=c && b!=c {
+            let d=15-a-b-c;
+            var g=0;
+            var i=0;
+            while i<16 {
+              let j=bit(i,1)*a+bit(shr(i,1),1)*b+bit(shr(i,2),1)*c+shr(i,3)*d;
+              g+=shl(bit(shr(f,j),1),i);
+              i+=1;
+            }
+            group[g]=mark;
+          }
+          c*=2;
+        }
+        b*=2;
+      }
+      a*=2;
+    }
+    return 0;
+  }
+
+  # Draw distinct permutation orbits before examining any costs.
+  proc partition() {
+    var i=0;
+    var n=0;
+    while i<65536 && n<512 {
+      let f=bit(40503*i+9823,65535);
+      if group[f]==0 && essential(f)==1 {
+        if n<256 { reserved[n]=f; orbit(f,3); }
+        else { orbit(f,2); }
+        n+=1;
+      }
+      i+=1;
+    }
+    if n!=512 { fail("short split"); }
+    i=0;
+    while i<65536 {
+      if group[i]==0 && essential(i)==1 { group[i]=1; }
+      i+=1;
+    }
+    return 0;
+  }

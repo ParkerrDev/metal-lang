@@ -502,6 +502,8 @@ const shader = await loadMetal({
 
 To rebuild it, run `./metal build docs/web/ripples.kn --target wasm32 --batch --relaxed-simd -o build/ripples-relaxed.wasm`. This flag includes SIMD. The compiler uses relaxed swizzles only where it can preserve exact pixel values. The [timing study](../bench/web/swizzle.md) found a slowdown on WebKit, so the demo keeps portable SIMD.
 
+See the [target and browser measurements](../evaluation/assurance/README.md) for the scope of Wasm compatibility estimates.
+
 ## Render the 3D logo
 
 [Header](effects/header.metl) defines the five letters as six closed outlines, including the hole in the A. It extrudes the sides, builds seven rings of triangles and rotates the mesh. A depth buffer selects the visible surface at each pixel. The inside corners follow circular arcs. A slight curve at the edge of each letter bends the studio reflections into the polished bevel. Brushed grain follows the surface as the light moves. [Motion](effects/motion.metl) tracks the pointer and scroll position. The [browser](web/header.mjs) sends those coordinates to the model and draws the RGBA buffer on a canvas.

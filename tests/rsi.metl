@@ -1,0 +1,77 @@
+# Compile after the frozen learner output and the separate target audit.
+# Cost = 16 * gates + binary gates. At most five gates in any winner.
+# Check the witness and the lower bound independently of search order.
+task {
+  proc checkTree(f) {
+    let value=certificate[f];
+    if f==0 || f==255 || f==170 || f==204 || f==240 {
+      if value!=0 { fail("nonzero leaf cost"); }
+      return 0;
+    }
+    if value<16 || value>85 { fail("invalid tree cost"); }
+    let word=bitcast_u64(recipes[f/4]);
+    let code=i64(bit(shr(word,16*(f%4)),65535u));
+    let right=code%256;
+    let op=code/16384;
+    if op==0 {
+      if code!=255-f || value!=16+certificate[right] { fail("invalid complement"); }
+      return 0;
+    }
+    let k=bit(shr(code,8),63);
+    let left=i64(bit(shr(bitcast_u64(dictionary[k/8]),8*(k%8)),255u));
+    if value!=17+certificate[left]+certificate[right] { fail("invalid binary cost"); }
+    if op==1 && bit(left,right)!=f { fail("invalid and"); }
+    if op==2 && left+right-bit(left,right)!=f { fail("invalid or"); }
+    if op==3 && left+right-2*bit(left,right)!=f { fail("invalid xor"); }
+    return 0;
+  }
+
+  proc checkBounds(f) {
+    if certificate[255-f]>16+certificate[f] { fail("cheaper complement"); }
+    var g=0;
+    while g<256 {
+      let limit=17+certificate[f]+certificate[g];
+      let common=bit(f,g);
+      if certificate[common]>limit || certificate[f+g-common]>limit ||
+         certificate[f+g-2*common]>limit { fail("cheaper binary expression"); }
+      g+=1;
+    }
+    return 0;
+  }
+
+  proc main() {
+    if len(certificate)!=256 || len(recipes)!=64 || len(dictionary)!=8 ||
+       len(searches_mask)!=218 || len(targets_signature)!=218 ||
+       len(bytecode)!=2 || builds_count[0]!=654 { fail("incomplete audit"); }
+    var f=0;
+    while f<256 { checkTree(f); checkBounds(f); f+=1; }
+    var i=0;
+    var old=0;
+    var next=0;
+    var held=0;
+    while i<218 {
+      let m=targets_signature[i];
+      if m!=searches_mask[i] || (i>0 && m<=targets_signature[i-1]) {
+        fail("different domains");
+      }
+      let gates=targets_ops[i];
+      let bins=searches_binary[i];
+      if gates!=searches_gates[i] || certificate[m]!=16*gates+bins ||
+         bins>searches_prior_binary[i] { fail("nonminimal compiled tree"); }
+      if targets_x86[i]!=542+3*gates+12*bins ||
+         targets_arm[i]!=588+4*gates+24*bins || targets_web[i]!=40+3*gates {
+        fail("backend size model changed");
+      }
+      if searches_dataset[i]==3 {
+        held+=1;
+        old+=searches_baseline[i];
+        next+=searches_hybrid[i];
+      }
+      i+=1;
+    }
+    if held!=37 || old!=audit_fixed[0] || next!=audit_combined[0] ||
+       next*5>old*4 { fail("held-out target missed"); }
+    say("Verified 256 minimum trees and 654 checked builds.");
+    return 0;
+  }
+}

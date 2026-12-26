@@ -69,3 +69,13 @@ For embedding, follow `native/desktop/README.md` and `native/desktop/bridge.S`. 
 ## Switch over
 
 Keep the old route available until parity passes. Compare end-to-end latency, memory, build time and artifact size on the same workload, including the host. Document the switch and rollback command. Report tested revision pairs, passed and failing cases, remaining host code and platforms still awaiting real execution. Claim completion only for the behavior exercised.
+
+## Keep a port independently buildable
+
+For a downstream reader that only accepts `proc` syntax, run the project's
+pinned Metal compiler with `expand FILE` into a temporary source first.
+Verify the expanded build and the native build on the same input corpus.
+If shipping generated data, check its exact shape, regenerate in a temporary
+directory and compare against an independent reference before replacement.
+For a small finite domain, cover every input. Keep the existing fallback and
+the user's data paths intact through upgrade and rollback tests.

@@ -1,0 +1,137 @@
+  proc price(f,code) {
+    let d=cost[f]/16;
+    var value=prefix[d];
+    var j=3;
+    while j>=0 {
+      let op=bit(shr(code,j*2),3);
+      let pos=first[f*4+op];
+      if pos!=0 { return value+pos; }
+      value+=attempts[d*4+op];
+      j-=1;
+    }
+    fail("invalid order");
+  }
+
+  proc features(f) {
+    let p=f*8;
+    attr[p]=ones[f];
+    attr[p+1]=ones[bit(f,32769)];
+    attr[p+2]=ones[bit(f,59520)];
+    attr[p+3]=ones[bit(f,38505)];
+    attr[p+4]=ones[bit(f,65534)];
+    attr[p+5]=ones[bit(f,32767)];
+    var shift=1;
+    var mixed=0;
+    var large=0;
+    var low=21845;
+    while shift<=8 {
+      let a=bit(f,low);
+      let b=bit(shr(f,shift),low);
+      let diff=ones[a+b-2*bit(a,b)];
+      mixed+=diff;
+      if diff>large { large=diff; }
+      shift*=2;
+      if shift==2 { low=13107; }
+      if shift==4 { low=3855; }
+      if shift==8 { low=255; }
+    }
+    attr[p+6]=mixed;
+    attr[p+7]=large;
+    return 0;
+  }
+
+  proc prepare() {
+    # Complement first, followed by each permutation of AND, OR, XOR.
+    seq[0]=27; seq[1]=30; seq[2]=39; seq[3]=45; seq[4]=54; seq[5]=57;
+    var f=0;
+    while f<65536 {
+      ones[f]=ones[f/2]+f%2;
+      if group[f]!=0 {
+        features(f);
+        var i=0;
+        while i<6 {
+          let n=price(f,seq[i]);
+          losses[f*6+i]=n;
+          if group[f]==1 { totals[i]=totals[i]+n; }
+          i+=1;
+        }
+        if group[f]==1 { trainRows+=1; }
+        if group[f]==2 { validRows+=1; }
+      }
+      f+=1;
+    }
+    var j=1;
+    while j<6 {
+      if totals[j]<totals[fallback] { fallback=j; }
+      j+=1;
+    }
+    return 0;
+  }
+
+  # High byte selects a permutation. The low byte names a count and
+  # a threshold. A zero token is an empty slot.
+  short {
+    predict(a) b=0 while b<16 { c=child[b] if c!=0&&attr[8*a+bit(c,7)]<=bit(shr(c,3),31) return c/256-1 b+=1 } fallback
+  }
+
+  proc rawLoss(dataset) {
+    var f=0;
+    var n=0;
+    while f<65536 {
+      if group[f]==dataset { n+=losses[f*6+predict(f)]; }
+      f+=1;
+    }
+    return n;
+  }
+
+  # The model sees only eight bytes. Sum all six action costs for equal
+  # feature vectors, keeping the partitions disjoint. Hashes only select
+  # a starting slot. Equality always compares the full vector.
+  proc compressRows() {
+    var dataset=1;
+    var usedRows=0;
+    while dataset<=2 {
+      var i=0;
+      while i<len(keySlot) { keySlot[i]=0; i+=1; }
+      bounds[dataset]=usedRows;
+      var f=0;
+      while f<65536 {
+        if group[f]==dataset {
+          let key=load64(attr,8*f);
+          var p=i64(shr(wrap_mul(key,11400714819323198485u),51));
+          var probes=0;
+          while keySlot[p]!=0 && load64(attr,8*example[keySlot[p]-1])!=key {
+            probes+=1;
+            if probes==len(keySlot) { fail("feature table full"); }
+            p=bit(p+1,8191);
+          }
+          if keySlot[p]==0 {
+            if usedRows==len(example) { fail("too many feature classes"); }
+            example[usedRows]=f;
+            usedRows+=1;
+            keySlot[p]=usedRows;
+          }
+          let base=6*(keySlot[p]-1);
+          i=0;
+          while i<6 { grouped[base+i]=grouped[base+i]+losses[6*f+i]; i+=1; }
+        }
+        f+=1;
+      }
+      dataset+=1;
+    }
+    bounds[3]=usedRows;
+    compressed=1;
+    return 0;
+  }
+
+  proc evaluate(dataset) {
+    if compressed==0 { return rawLoss(dataset); }
+    if dataset!=1 && dataset!=2 { fail("reserved rows excluded"); }
+    var i=bounds[dataset];
+    var n=0;
+    while i<bounds[dataset+1] {
+      n+=grouped[6*i+predict(example[i])];
+      i+=1;
+    }
+    return n;
+  }

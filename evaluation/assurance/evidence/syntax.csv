@@ -1,0 +1,11 @@
+program,form,bytes,o200k_base,bits_per_byte
+speed,short,510,170,4.69491
+speed,proc,526,176,4.78208
+rsi-inference,short,2459,790,4.86372
+rsi-inference,proc,2470,796,4.88157
+rsi-four-run,short,17256,5402,4.76323
+rsi-four-run,proc,17262,5404,4.76719
+rsi-train,short,27362,8439,4.67744
+rsi-train,proc,27372,8443,4.68234
+rsi-stage,short,26525,12352,4.80500
+rsi-stage,proc,26524,12350,4.80588

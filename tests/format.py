@@ -226,7 +226,8 @@ fn main() = match (K.X) {
     def test_native_bytes(self):
         # The two source trees must yield identical machine bytes. For the
         # network task compare the native KTM input to the dynamic host.
-        aliases = {"laws.kn": "clamp", "ceiling.laws.kn": "clamp", "outlier.laws.kn": "anomaly"}
+        aliases = {"laws.kn": "clamp", "ceiling.laws.kn": "clamp", "outlier.laws.kn": "anomaly",
+                   "vote-faults.laws.kn": "vote-bits"}
         for directory in ("examples", "utilities"):
             folder = ROOT / directory
             paths = sorted(folder.glob("*.kn"))
@@ -241,10 +242,11 @@ fn main() = match (K.X) {
                 else:
                     programs.append(path)
             for path in programs:
-                if path.stem in ("induction", "sequences", "sets"):
+                if path.stem in ("induction", "sequences", "sets", "word-order", "word-contract"):
+                    proof = ("--order",) if path.stem.startswith("word-") else ()
                     for p in (path, self.folder / path.name):
-                        command(ROOT / "metallang", "check", p, "--no-solver")
-                        command(ROOT / "metallang-cross", "check", p, "--no-solver", "--target", "aarch64")
+                        command(ROOT / "metallang", "check", p, *proof, "--no-solver")
+                        command(ROOT / "metallang-cross", "check", p, *proof, "--no-solver", "--target", "aarch64")
                     continue
                 if path.stem == "math":
                     answers = []

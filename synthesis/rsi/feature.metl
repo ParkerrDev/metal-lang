@@ -1,0 +1,1 @@
+fn majority(x,y,z)=bor(bit(x,y),bor(bit(x,z),bit(y,z)))

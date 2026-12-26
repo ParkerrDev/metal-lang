@@ -1,0 +1,216 @@
+
+  # Forward diffusion erases the last two free tokens and then the
+  # first. Fit both reverse categorical distributions by counting the
+  # cheapest orders in each (output density, edge boundary) class.
+  proc contextId(f) {
+    let density=(feature[f*256+170]+1)/3;
+    let boundary=feature[f*256+102]/2;
+    return (density*13+boundary)/4;
+  }
+
+  proc diffusion() {
+    var f=0;
+    while f<256 {
+      if split[f]==1 {
+        let p=16*contextId(f);
+        var least=99999999;
+        var i=0;
+        while i<2 {
+          var a=1;
+          while a<=3 {
+            var b=1;
+            while b<=3 {
+              if a!=b {
+                fixed(a*16+b*4+6-a-b);
+                let n=charge(f);
+                if n<least { least=n; }
+                if i==1 && n==least {
+                  votes[p+a]=votes[p+a]+1;
+                  votes[p+4*a+b]=votes[p+4*a+b]+1;
+                }
+              }
+              b+=1;
+            }
+            a+=1;
+          }
+          i+=1;
+        }
+      }
+      f+=1;
+    }
+    # Deterministic reverse decoding. Unseen contexts use the fixed order.
+    f=0;
+    while f<256 {
+      let p=16*contextId(f);
+      fixed(fixedOrder);
+      var a=orderOps[1];
+      var i=1;
+      while i<=3 {
+        if votes[p+i]>votes[p+a] { a=i; }
+        i+=1;
+      }
+      var b=0;
+      i=1;
+      while i<=3 {
+        let j=orderOps[i];
+        if a!=j && (b==0 || votes[p+4*a+j]>votes[p+4*a+b]) { b=j; }
+        i+=1;
+      }
+      conditional[f]=16*a+4*b+6-a-b;
+      f+=1;
+    }
+    return 0;
+  }
+
+  # The symbolic compiler specializes its own neural layer. Combine
+  # both dot products into separate lanes of a checked integer. With
+  # 24 directed edges and 8-bit coefficients, neither lane can carry.
+  proc pack() {
+    say("list bytecode {");
+    var k=0;
+    while k<8 {
+      if folded[k]< -128 || folded[k]>127 || folded[k+8]< -128 || folded[k+8]>127 {
+        fail("coefficient out of range");
+      }
+      packed[2*k]=128+folded[k];
+      packed[2*k+1]=128+folded[k+8];
+      coefficient[k]=packed[2*k]+65536*packed[2*k+1];
+      k+=1;
+    }
+    say(bitcast_i64(load64(packed,0)));
+    say(bitcast_i64(load64(packed,8)));
+    say("}");
+    var f=0;
+    while f<256 {
+      k=0;
+      while k<8 {
+        activations[8*f+k]=feature[256*f+shl(1,k)];
+        k+=1;
+      }
+      f+=1;
+    }
+    return 0;
+  }
+
+  proc infer(f) {
+    let p=8*f;
+    let low=activations[p]*coefficient[0]+activations[p+1]*coefficient[1]+
+      activations[p+2]*coefficient[2]+activations[p+3]*coefficient[3];
+    let high=activations[p+4]*coefficient[4]+activations[p+5]*coefficient[5]+
+      activations[p+6]*coefficient[6]+activations[p+7]*coefficient[7];
+    score[1]=bit(low+high,65535)-3072;
+    score[2]=shr(low+high,16)-3072;
+    score[3]=0;
+    return sortScores();
+  }
+
+  proc confirm() {
+    var f=0;
+    while f<256 {
+      compressed(f);
+      let a=score[1];
+      let b=score[2];
+      infer(f);
+      if score[1]!=a || score[2]!=b || rankCode[f]!=16*orderOps[1]+4*orderOps[2]+orderOps[3] {
+        fail("packed logits differ");
+      }
+      f+=1;
+    }
+    return 0;
+  }
+
+  proc timeInference() {
+    say("table inference { trial_id variant ns checksum");
+    var id=0;
+    while id<24 {
+      var j=0;
+      while j<2 {
+        let variant=(id+j)%2;
+        let t=now();
+        var checksum=0;
+        var i=0;
+        while i<65536 {
+          let f=bit(i,255);
+          if variant==0 { rank(f); } else { infer(f); }
+          checksum+=16*orderOps[1]+4*orderOps[2]+orderOps[3];
+          i+=1;
+        }
+        let elapsed=now()-t;
+        column(id); column(variant); column(elapsed); say(checksum);
+        j+=1;
+      }
+      id+=1;
+    }
+    say("}");
+    return 0;
+  }
+
+  # Freeze the packed ranker before compiling its decisions to 16-bit recipes.
+  proc specialize() {
+    var f=0;
+    while f<256 {
+      if cost[f]>0 {
+        infer(f);
+        let full=replay(f,0);
+        let h=lastHit;
+        if full!=charge(f) || replay(f,1)>full || h!=lastHit {
+          fail("index changed first derivation");
+        }
+        let l=leftStream[h];
+        let r=rightStream[h];
+        var op=0;
+        while op<4 && offset[4*cost[f]+op]+count[4*cost[f]+op]<=h { op+=1; }
+        if op>=4 || offset[4*cost[f]+op]>h || apply(op,l,r)!=f || cost[l]+cost[r]+1!=cost[f] {
+          fail("incorrect recipe");
+        }
+        if op==0 { choice[f]=l; } else {
+          if ordinal[l]>=64 { fail("left child too large"); }
+          choice[f]=op*16384+ordinal[l]*256+r;
+        }
+      }
+      f+=1;
+    }
+    return 0;
+  }
+
+  # When several minimum trees tie, minimize binary instructions.
+  # Both native backends pay more for an extra operand. Wasm charges
+  # the same three bytes for either form on this instruction subset.
+  proc reduceOperands() {
+    var i=5;
+    while i<256 {
+      let f=signatures[i];
+      let t=choice[f];
+      if t<16384 {
+        binaryOps[f]=binaryOps[t];
+        originalOps[f]=originalOps[t];
+      } else {
+        let a=signatures[t/256%64];
+        let b=t%256;
+        binaryOps[f]=1+binaryOps[a]+binaryOps[b];
+        originalOps[f]=1+originalOps[a]+originalOps[b];
+      }
+      var op=0;
+      while op<4 {
+        let k=4*cost[f]+op;
+        var j=offset[k];
+        while j<offset[k]+count[k] {
+          if stream[j]==f {
+            let a=leftStream[j];
+            let b=rightStream[j];
+            var sizeNow=binaryOps[a];
+            if op!=0 { sizeNow+=1+binaryOps[b]; }
+            if sizeNow<binaryOps[f] {
+              binaryOps[f]=sizeNow;
+              if op==0 { choice[f]=a; }
+              else { choice[f]=op*16384+ordinal[a]*256+b; }
+            }
+          }
+          j+=1;
+        }
+        op+=1;
+      }
+      i+=1;
+    }
+    return 0;
+  }

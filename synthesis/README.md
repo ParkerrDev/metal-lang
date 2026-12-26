@@ -1,5 +1,9 @@
 # Program and geometry synthesis in Metal
 
+[Compile and verify three-input bitwise functions](rsi/README.md) on x86-64, AArch64 and WebAssembly. The Metal trainer learns a search order and index, then rebuilds itself with a shorter feature.
+
+[Compile four-input functions or resume a training run](rsi/four/README.md). Check all 65,536 expression trees, replay a learned search policy and stop when no single edit can improve it.
+
 [Synthesize 3D geometry](geometry.md) with `metallang synth shape`. Search for a wing planform, fit a body around a required space or supply your own Metal mesh generator and simulator.
 
 Start with examples of what a function should return. Metal searches for a short sequence of instructions that computes the answer. The winner is a pure `.kn` file, a compact token stream and a standalone native executable.

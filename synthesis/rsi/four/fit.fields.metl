@@ -1,0 +1,4 @@
+  words histogram[1584];
+  words greedy[16];
+  var fixedDev;
+  var greedyDev;

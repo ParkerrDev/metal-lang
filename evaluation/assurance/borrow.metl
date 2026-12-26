@@ -1,0 +1,14 @@
+task {
+  buf line[64];
+  proc main() {
+    borrow var text = line {
+      let n = arg(1,text);
+      borrow view = text {
+        write(1,view,0,n);
+      }
+      text[0]=10;
+    }
+    byte(1,line[0]);
+    return 0;
+  }
+}

@@ -1,0 +1,16 @@
+# Each bit of a signature is one assignment of x, y, z, w in that order.
+# A tree's score is 16 times its gate count plus its binary gate count.
+task {
+  words cost[65536];
+  words rule[65536];
+  words signatures[65536];
+  words start[17];
+  words attempts[64];
+  words first[262144];
+  words prefix[16];
+  words group[65536];
+  words reserved[256];
+  var used;
+  var layers;
+  var constructors;
+

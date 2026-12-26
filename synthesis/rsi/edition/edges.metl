@@ -1,0 +1,16 @@
+  proc edges(f,peak) {
+    var step=1;
+    var value=0;
+    while step<16 {
+      var changes=0;
+      var i=0;
+      while i<16 {
+        if bit(i,step)==0 && bit(shr(f,i),1)!=bit(shr(f,i+step),1) { changes+=1; }
+        i+=1;
+      }
+      if peak==0 { value+=changes; }
+      else { if value<changes { value=changes; } }
+      step*=2;
+    }
+    return value;
+  }

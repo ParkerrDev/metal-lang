@@ -1,0 +1,7 @@
+  proc decide(f) {
+    if f==0 {
+      orders[0]=27; orders[1]=30; orders[2]=39;
+      orders[3]=45; orders[4]=54; orders[5]=57;
+    }
+    return predictOrder(f);
+  }

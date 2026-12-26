@@ -31,7 +31,7 @@ Compare Metal with [Blood](https://parkerrdev.github.io/metal-lang/?compare=Bloo
 Copy this prompt and add your task. The [skill guide](skills/README.md) connects your agent to the right examples and checks in the same session.
 
 ```text
-Use Metal for this task. Read skills/README.md in the project's Metal checkout. If it's missing, fetch the guide here.
+Use Metal for this task. Save new programs as .metl. Read skills/README.md in the project's Metal checkout. If it's missing, fetch the guide here.
 
 https://raw.githubusercontent.com/ParkerrDev/metal-lang/master/skills/README.md
 

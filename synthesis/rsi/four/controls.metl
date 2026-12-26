@@ -1,0 +1,47 @@
+# Compare matched seeds on validation only. The short run plus symbolic
+# search has a different work budget from the two random proposal runs.
+task {
+  words dev[4];
+  words sum[4];
+  words wins[4];
+  words ties[4];
+  words losses[4];
+
+  proc fieldValue(x) { number(1,x); byte(1,32); return 0; }
+
+  proc main() {
+    if len(trial_seed)!=16 { fail("missing seeds"); }
+    var i=0;
+    var sweeps=0;
+    while i<16 {
+      if trial_seed[i]!=2601217+i || trial_random_edits[i]!=32768 ||
+         trial_learned_edits[i]!=32768 || trial_short_edits[i]!=1024 ||
+         trial_moves_left[i]!=0 || trial_last_sweep[i]>=128 { fail("incomplete run"); }
+      sweeps+=trial_last_sweep[i]+1;
+      dev[0]=trial_random_dev[i]; dev[1]=trial_learned_dev[i];
+      dev[2]=trial_short_dev[i]; dev[3]=trial_polished_dev[i];
+      if dev[3]>dev[2] { fail("lost the incumbent"); }
+      var j=0;
+      while j<4 {
+        if dev[j]<=0 || dev[j]>3956952766 { fail("invalid validation cost"); }
+        sum[j]=sum[j]+dev[j];
+        if dev[j]<dev[1] { wins[j]=wins[j]+1; }
+        if dev[j]==dev[1] { ties[j]=ties[j]+1; }
+        if dev[j]>dev[1] { losses[j]=losses[j]+1; }
+        j+=1;
+      }
+      i+=1;
+    }
+    say("table control_summary { method validation_total wins_vs_learned ties losses");
+    i=0;
+    while i<4 {
+      fieldValue(i); fieldValue(sum[i]); fieldValue(wins[i]); fieldValue(ties[i]); say(losses[i]);
+      i+=1;
+    }
+    say("}");
+    say("table symbolic_work { sweeps alternatives");
+    fieldValue(sweeps); say(24712*sweeps);
+    say("}");
+    return 0;
+  }
+}

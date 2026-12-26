@@ -10,6 +10,8 @@ Read [metal-lang-improve](metal-lang-improve/SKILL.md) once, then open the skill
 | Add or test a hardware target | [metal-lang-support-my-hardware](metal-lang-support-my-hardware/SKILL.md) | [Targets](../native/desktop/README.md), [target tests](../tests/targets.py) |
 | Improve Metal itself | [metal-lang-improve](metal-lang-improve/SKILL.md) | [Diagnostics](../docs/language.md#diagnostics-and-offsets), [verification](../docs/verification.md), [measurement](../evaluation/observe/README.md) |
 
+For checked bitwise search, see the [Metal optimizer](../synthesis/rsi/README.md) and the [safety and verification benchmarks](../evaluation/assurance/README.md).
+
 ## Check the compiler
 
 Use the project's pinned Metal checkout and its docs. For a new project, run `git clone --depth 1 https://github.com/ParkerrDev/metal-lang.git` in a fresh directory and enter `metal-lang`.

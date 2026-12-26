@@ -74,3 +74,12 @@ Read newline-delimited JSON from stderr. On failure, inspect `code`, `line` and 
 `--order` handles a subset of proofs. E47 with `--no-solver` means an obligation remains open. Use `make solver` with uv if needed and repeat without `--no-solver` for solver diagnostics. Never remove the spec or laws to obtain a passing build.
 
 Keep the successful check flags on the build. Use a fresh output path and stop on a nonzero exit, since an old executable can survive a failed build. Run boundary and rejection tests. Report the revision, files, commands, guarantees and any untested effects.
+
+## Check dense procedures
+
+Compare `./metal expand FILE` with the short source before auditing a
+generated procedure. Build both with the same flags and compare the output
+bytes. A shorter spelling can cost more tokenizer units. Measure the whole
+source as passed to the compiler. Keep the separate specification and a
+mutant that violates it. A failed check with E47 leaves an obligation open.
+For the current examples see `evaluation/assurance/README.md`.

@@ -1,0 +1,8 @@
+  words histogram[1584];
+  var bestLoss;
+  var position;
+  var replacement;
+  var swapWith;
+  # One row per position. Slots 1 to 16 are unused token codes, so
+  # they hold the costs of swapping with positions 0 through 15.
+  words editCost[28672];

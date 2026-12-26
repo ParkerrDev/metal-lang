@@ -1,0 +1,2 @@
+# This law stays fixed when the optimizer replaces its own feature.
+law votes(x,y,z)=majority(x,y,z)==bor(bit(x,y),bit(z,bxor(x,y)))

@@ -1,0 +1,150 @@
+  # The comparison learner fits one token at a time, using only examples
+  # still reaching the fallback. A cumulative histogram prices every
+  # legal threshold for every feature and every possible action.
+  proc fitToken(depth) {
+    var i=0;
+    while i<len(histogram) { histogram[i]=0; i+=1; }
+    var f=0;
+    while f<65536 {
+      if group[f]==1 {
+        var k=0;
+        while k<depth && attr[f*8+bit(child[k],7)]>bit(shr(child[k],3),31) { k+=1; }
+        if k==depth {
+          var a=0;
+          while a<8 {
+            let off=(a*33+attr[8*f+a])*6;
+            var j=0;
+            while j<6 {
+              histogram[off+j]=histogram[off+j]+losses[f*6+fallback]-losses[f*6+j];
+              j+=1;
+            }
+            a+=1;
+          }
+        }
+      }
+      f+=1;
+    }
+    var best=0;
+    var winner=0;
+    i=0;
+    while i<8 {
+      var j=0;
+      while j<6 {
+        var t=0;
+        var saved=0;
+        while t<32 {
+          saved+=histogram[(i*33+t)*6+j];
+          if saved>best { best=saved; winner=256*(1+j)+8*t+i; }
+          t+=1;
+        }
+        j+=1;
+      }
+      i+=1;
+    }
+    return winner;
+  }
+
+  proc fit() {
+    var i=0;
+    while i<16 { child[i]=0; i+=1; }
+    fixedDev=evaluate(2);
+    greedyDev=fixedDev;
+    var n=0;
+    say("table greedy_fit { depth token train validation");
+    while n<16 {
+      let t=fitToken(n);
+      if t==0 { n=16; }
+      else {
+        child[n]=t;
+        n+=1;
+        let dev=evaluate(2);
+        fieldValue(n); fieldValue(t); fieldValue(evaluate(1)); say(dev);
+        if dev<greedyDev {
+          greedyDev=dev;
+          i=0;
+          while i<16 { greedy[i]=child[i]; i+=1; }
+        }
+      }
+    }
+    say("}");
+    return 0;
+  }
+
+  proc compare(method) {
+    var i=0;
+    while i<16 {
+      child[i]=0;
+      if method==1 { child[i]=champion[i]; }
+      if method==2 { child[i]=greedy[i]; }
+      i+=1;
+    }
+    var queries=0;
+    var baseline=0;
+    var wins=0;
+    var lost=0;
+    i=0;
+    while i<256 {
+      let f=reserved[i];
+      if group[f]!=3 { fail("panel overlaps training"); }
+      let control=losses[f*6+fallback];
+      let v=losses[f*6+predict(f)];
+      if v<control { wins+=1; }
+      if v>control { lost+=1; }
+      queries+=v; baseline+=control;
+      i+=1;
+    }
+    fieldValue(method); fieldValue(evaluate(1)); fieldValue(evaluate(2));
+    fieldValue(baseline); fieldValue(queries); fieldValue(wins); say(lost);
+    return 0;
+  }
+
+  proc main() {
+    if argc()!=2 { fail("expected status, score or distill"); }
+    let n=arg(1,args);
+    if !is(args,n,"score") && !is(args,n,"status") && !is(args,n,"distill") { fail("unknown command"); }
+    partition(); catalog(); prepare(); readLog();
+    if is(args,n,"distill") { return distill(); }
+    compressRows();
+    say("table classes { train groups validation validation_groups");
+    fieldValue(trainRows); fieldValue(bounds[2]); fieldValue(validRows); say(bounds[3]-bounds[2]);
+    say("}");
+    say("table progress { ms edits accepted promoted train validation rng");
+    fieldValue(duration); fieldValue(stepNo); fieldValue(improvements);
+    fieldValue(promotions); fieldValue(training); fieldValue(validation); say(rng);
+    say("}");
+    say("table feedback { edit trials gain");
+    var i=0;
+    while i<5 { fieldValue(i); fieldValue(trials[i]); say(gain[i]); i+=1; }
+    say("}");
+    let begin=tick();
+    fit();
+    let elapsed=tick()-begin;
+    say("table decision { static_dev evolved_dev greedy_dev winner fit_ns");
+    fieldValue(fixedDev); fieldValue(validation); fieldValue(greedyDev);
+    var winner=0;
+    if validation<fixedDev { winner=1; }
+    if greedyDev<validation && greedyDev<fixedDev { winner=2; }
+    fieldValue(winner); say(elapsed);
+    say("}");
+    if is(args,n,"score") {
+      say("table frozen { position evolved greedy");
+      i=0;
+      while i<16 { fieldValue(i); fieldValue(champion[i]); say(greedy[i]); i+=1; }
+      say("}");
+      say("table comparison { method train validation baseline test wins losses");
+      compare(0); compare(1); compare(2);
+      say("}");
+      i=0;
+      while i<16 { child[i]=champion[i]; i+=1; }
+      say("table expected { signature control evolved");
+      i=0;
+      while i<256 {
+        let f=reserved[i];
+        fieldValue(f); fieldValue(losses[6*f+fallback]); say(losses[6*f+predict(f)]);
+        i+=1;
+      }
+      say("}");
+    }
+    return 0;
+  }
+}

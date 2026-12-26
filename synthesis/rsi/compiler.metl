@@ -1,0 +1,427 @@
+# Prepend the trained Metal tables. The compiler only reads the packed
+# recipe and dictionary lists. No training or solver process at inference.
+fn eligible(oldsize,newsize) = int(0<newsize && newsize<=oldsize)
+never larger(a,b) = eligible(a,b)==1 && b>a
+never empty(a,b) = eligible(a,b)==1 && b<=0
+
+task {
+  buf folder[2048];
+  buf path[4096];
+  buf temp[4096];
+  buf text[8192];
+  buf command[16384];
+  buf output[256];
+  words ids[4];
+  words stack[48];
+  buf book[270848];
+  var top;
+  var wide;
+  var fourth;
+  var prefix;
+  var suite;
+  var mask;
+  var calls;
+  var nanos;
+  var gates;
+  var sizeX;
+  var sizeA;
+  var sizeW;
+
+  proc clock() {
+    try let t=monotonic() else { fail("clock failure"); }
+    return t;
+  }
+
+  proc fieldValue(x) { number(1,x); byte(1,32); return 0; }
+
+  proc loadBook() {
+    let n=put(path,0,"build/rsi-four.pack");
+    let fd=open(path,n);
+    var p=0;
+    while p<len(book) {
+      let got=read(fd,book,p,len(book)-p);
+      if got==0 { fail("truncated four-input book"); }
+      p+=got;
+    }
+    if read(fd,path,0,1)!=0 { fail("trailing recipe data"); }
+    close(fd);
+    return 0;
+  }
+
+  proc fileName(kind) {
+    copybytes(path,0,folder,0,prefix);
+    var p=put(path,prefix,"/");
+    if suite==1 && kind!=11 { p=putnum(path,p,mask); p=put(path,p,"."); }
+    if kind==0 { return put(path,p,"rule.metl"); }
+    if kind==1 { return put(path,p,"candidate.metl"); }
+    if kind==2 { return put(path,p,"original.x86_64"); }
+    if kind==3 { return put(path,p,"original.aarch64"); }
+    if kind==4 { return put(path,p,"original.wasm"); }
+    if kind==5 { return put(path,p,"candidate.x86_64"); }
+    if kind==6 { return put(path,p,"candidate.aarch64"); }
+    if kind==7 { return put(path,p,"candidate.wasm"); }
+    if kind==8 { return put(path,p,"program.x86_64"); }
+    if kind==9 { return put(path,p,"program.aarch64"); }
+    if kind==10 { return put(path,p,"program.wasm"); }
+    if kind==11 { return put(path,p,"complete"); }
+    fail("unknown file");
+  }
+
+  proc save(kind,n) {
+    let p=fileName(kind);
+    try let fd=create(path,p,2,384) else { fail("cannot create file"); }
+    write(fd,text,0,n);
+    try close(fd) else { fail("cannot close file"); }
+    return 0;
+  }
+
+  proc leaf(p,f) {
+    if f==65280 { return put(text,p,"w"); }
+    if f==170 { return put(text,p,"x"); }
+    if f==204 { return put(text,p,"y"); }
+    if f==240 { return put(text,p,"z"); }
+    if f==0 { return put(text,p,"0"); }
+    if f==255 { return put(text,p,"-1"); }
+    fail("invalid leaf");
+  }
+
+  short {
+    word16(a) book[a]+256*book[a+1]
+  }
+
+  # A stack entry is a signature or negative punctuation. Every gate
+  # consumes a finite budget, even if a stored recipe contains a cycle.
+  proc expand(p,f) {
+    if f<0 { text[p]=0-f; return p+1; }
+    if wide==1 && f==65280 { return leaf(p,f); }
+    let scale=1+256*wide;
+    if f==0 || f==170*scale || f==204*scale || f==240*scale || f==255*scale {
+      return leaf(p,f/scale);
+    }
+    gates+=1;
+    if gates>5+4*wide { fail("invalid recipe depth"); }
+    var op=0;
+    var left=0;
+    var right=0;
+    if wide==1 {
+      let tag=word16(4*f+2);
+      op=tag/4096;
+      if op>3 { fail("invalid opcode"); }
+      left=word16(262144+2*bit(tag,4095));
+      right=word16(4*f);
+      if op==0 { right=65535-f; }
+    } else {
+      let t=i64(bit(shr(bitcast_u64(recipes[f/4]),16*(f%4)),65535u));
+      op=t/16384;
+      right=t%256;
+      let k=t/256%64;
+      left=i64(bit(shr(bitcast_u64(dictionary[k/8]),8*(k%8)),255u));
+    }
+    stack[top]=-41; top+=1;
+    stack[top]=right; top+=1;
+    if op==0 { return put(text,p,"bnot("); }
+    stack[top]=-44; top+=1;
+    stack[top]=left; top+=1;
+    if op==1 { return put(text,p,"bit("); }
+    if op==2 { return put(text,p,"bor("); }
+    return put(text,p,"bxor(");
+  }
+
+  proc render(helper) {
+    var p=put(text,0,"fn main(x,y,z)=");
+    if wide==1 { p=put(text,0,"fn main(x,y,z,w)="); }
+    if helper==1 { p=put(text,0,"fn majority(x,y,z)="); }
+    gates=0;
+    stack[0]=mask;
+    top=1;
+    while top>0 {
+      top-=1;
+      p=expand(p,stack[top]);
+    }
+    text[p]=10;
+    if helper==1 { write(1,text,0,p+1); return 0; }
+    return save(1,p+1);
+  }
+
+  # Reference semantics use a disjunction of minterms. This code
+  # has no access to the learned weights, streams or derivations.
+  proc literal(p,x,positive) {
+    if positive!=0 { return leaf(p,x); }
+    let q=put(text,p,"bnot(");
+    return put(text,leaf(q,x),")");
+  }
+
+  proc specification() {
+    var p=put(text,0,"spec(x,y,z)=out==");
+    if wide==1 { p=put(text,0,"spec(x,y,z,w)=out=="); }
+    let rows=8+8*wide;
+    var i=0;
+    while i<rows {
+      if bit(shr(mask,i),1)!=0 {
+        if shr(mask,i+1)>0 { p=put(text,p,"bor("); }
+        if wide==1 { p=put(text,p,"bit("); }
+        p=put(text,p,"bit(bit(");
+        p=literal(p,170,bit(i,1));
+        p=put(text,p,",");
+        p=literal(p,204,bit(i,2));
+        p=put(text,p,"),");
+        p=literal(p,240,bit(i,4));
+        p=put(text,p,")");
+        if wide==1 {
+          p=literal(put(text,p,","),65280,bit(i,8));
+          p=put(text,p,")");
+        }
+        if shr(mask,i+1)>0 { p=put(text,p,","); }
+      }
+      i+=1;
+    }
+    i=1;
+    while i<rows {
+      if bit(shr(mask,i),1)!=0 && bit(mask,shl(1,i)-1)>0 { p=put(text,p,")"); }
+      i+=1;
+    }
+    text[p]=10;
+    return save(0,p+1);
+  }
+
+  proc endArg(p) { command[p]=0; return p+1; }
+
+  proc addPath(p,kind) {
+    let n=fileName(kind);
+    copybytes(command,p,path,0,n);
+    return endArg(p+n);
+  }
+
+  proc userPath(p,i) {
+    let n=arg(i,path);
+    if n==0 || path[0]==45 { fail("invalid input path"); }
+    copybytes(command,p,path,0,n);
+    return endArg(p+n);
+  }
+
+  proc compile(cpu,original) {
+    var p=0;
+    if cpu==1 { p=put(command,0,"./metal-cross"); } else { p=put(command,0,"./metal"); }
+    p=endArg(p);
+    p=endArg(put(command,p,"build"));
+    if original==1 { p=userPath(p,2); } else { p=addPath(p,1); }
+    p=endArg(put(command,p,"--spec"));
+    if suite==1 { p=addPath(p,0); } else { p=userPath(p,3); }
+    p=endArg(put(command,p,"--order"));
+    p=endArg(put(command,p,"--no-solver"));
+    if cpu!=0 {
+      p=endArg(put(command,p,"--target"));
+      if cpu==1 { p=endArg(put(command,p,"aarch64")); }
+      else { p=endArg(put(command,p,"wasm32")); }
+    }
+    p=endArg(put(command,p,"-o"));
+    let kind=5+cpu-3*original;
+    p=addPath(p,kind);
+    let start=clock();
+    try let pid=spawn(command,p,37,ids) else { fail("cannot launch compiler"); }
+    try let code=reap(pid,1) else { fail("cannot wait for compiler"); }
+    nanos+=clock()-start;
+    calls+=1;
+    if code!=0 { fail("proof or build failed"); }
+    let n=fileName(kind);
+    let fd=open(path,n);
+    try let length=seek(fd,0,2) else { fail("cannot read binary size"); }
+    close(fd);
+    if length<=0 { fail("empty binary"); }
+    return length;
+  }
+
+  proc capture(p) {
+    try let pid=spawn(command,p,33,ids) else { fail("cannot launch target"); }
+    var n=0;
+    var got=read(ids[2],output,0,len(output));
+    while got>0 && n+got<len(output) {
+      n+=got;
+      got=read(ids[2],output,n,len(output)-n);
+    }
+    close(ids[2]);
+    try let code=reap(pid,1) else { fail("cannot wait for target"); }
+    if code!=0 || got!=0 || n<2 || output[n-1]!=10 { fail("invalid target output"); }
+    return n;
+  }
+
+  proc run(kind,x,y,z) {
+    var p=0;
+    if kind==3 || kind==6 { p=endArg(put(command,0,"qemu-aarch64-static")); }
+    p=addPath(p,kind);
+    p=endArg(putnum(command,p,x));
+    p=endArg(putnum(command,p,y));
+    p=endArg(putnum(command,p,z));
+    if wide==1 { p=endArg(putnum(command,p,fourth)); }
+    let n=capture(p);
+    try let v=parse64(output,0,n-1) else { fail("invalid target integer"); }
+    return v;
+  }
+
+  proc wasmArg(p,v) {
+    return endArg(putnum(command,put(command,p,"--argument=i64:"),bitcast_u64(v)));
+  }
+
+  proc wasm(kind,x,y,z,v) {
+    var p=endArg(put(command,0,"wasm-interp"));
+    p=addPath(p,kind);
+    p=endArg(put(command,p,"--run-export=main"));
+    p=wasmArg(wasmArg(wasmArg(p,x),y),z);
+    if wide==1 { p=wasmArg(p,fourth); }
+    let n=capture(p);
+    p=putnum(text,put(text,0,"main(i64:"),bitcast_u64(x));
+    p=putnum(text,put(text,p,", i64:"),bitcast_u64(y));
+    p=putnum(text,put(text,p,", i64:"),bitcast_u64(z));
+    if wide==1 { p=putnum(text,put(text,p,", i64:"),bitcast_u64(fourth)); }
+    p=putnum(text,put(text,p,") => i64:"),bitcast_u64(v));
+    if n!=p+1 || cmpbytes(output,0,text,0,p)!=0 { fail("Wasm mismatch"); }
+    return 0;
+  }
+
+  proc expected(x,y,z) {
+    var i=0;
+    var value=0u;
+    while i<64 {
+      let lane=bit(shr(x,i),1)+2*bit(shr(y,i),1)+4*bit(shr(z,i),1)+8*bit(shr(fourth,i),1);
+      if bit(shr(mask,lane),1)!=0 { value=bor(value,shl(1u,i)); }
+      i+=1;
+    }
+    return bitcast_i64(value);
+  }
+
+  proc replay(x,y,z) {
+    let v=expected(x,y,z);
+    if run(5,x,y,z)!=v || run(6,x,y,z)!=v { fail("native mismatch"); }
+    wasm(7,x,y,z,v);
+    if suite==0 {
+      if run(2,x,y,z)!=v || run(3,x,y,z)!=v { fail("reference mismatch"); }
+      wasm(4,x,y,z,v);
+    }
+    return 0;
+  }
+
+  proc verify() {
+    render(0);
+    sizeX=compile(0,0);
+    sizeA=compile(1,0);
+    sizeW=compile(2,0);
+    if wide==1 {
+      fourth=65280;
+      replay(43690,52428,61680);
+      fourth=0;
+    } else { replay(170,204,240); }
+    replay(-9223372036854775808,9223372036854775807,-1);
+    if wide==1 { fourth=-71777214294589696; }
+    replay(-6148914691236517206,-3689348814741910324,-1085102592571150096);
+    return 0;
+  }
+
+  proc promote(cpu,take) {
+    let n=fileName(2+cpu+3*take);
+    copybytes(temp,0,path,0,n);
+    let m=fileName(8+cpu);
+    try rename(temp,n,path,m) else { fail("cannot promote"); }
+    return 0;
+  }
+
+  proc audit() {
+    say("table targets { signature ops x86 arm web");
+    var total=0;
+    mask=0;
+    while mask<256 {
+      var live=1;
+      var step=1;
+      while step<=4 {
+        var row=0;
+        var changes=0;
+        while row<8 {
+          if bit(row,step)==0 && bit(shr(mask,row),1)!=bit(shr(mask,row+step),1) {
+            changes+=1;
+          }
+          row+=1;
+        }
+        if changes==0 { live=0; }
+        step*=2;
+      }
+      if live==1 {
+        specification(); verify();
+        fieldValue(mask); fieldValue(gates); fieldValue(sizeX); fieldValue(sizeA); say(sizeW);
+        total+=1;
+      }
+      mask+=1;
+    }
+    say("}");
+    if total!=218 || calls!=654 { fail("missing functions"); }
+    return 0;
+  }
+
+  proc auditFour() {
+    var n=0;
+    var total=0;
+    var reference=0;
+    say("table panel { signature shannon ops x86 arm web");
+    while n<256 {
+      mask=word16(270336+n*2);
+      let baseline=4+certificate[mask%256]/16+certificate[mask/256]/16;
+      specification(); verify();
+      if gates>baseline {
+        fail("gate regression");
+      }
+      fieldValue(mask); fieldValue(baseline); fieldValue(gates);
+      fieldValue(sizeX); fieldValue(sizeA); say(sizeW);
+      n+=1;
+      total+=gates; reference+=baseline;
+    }
+    say("}");
+    say("table reduction { count shannon optimized");
+    fieldValue(n); fieldValue(reference); say(total);
+    say("}");
+    if calls!=768 || total*5>reference*4 { fail("four-input budget missed"); }
+    return 0;
+  }
+
+  proc main() {
+    if argc()==2 {
+      let m=arg(1,path);
+      if !is(path,m,"feature") { return 64; }
+      mask=232;
+      return render(1);
+    }
+    if argc()!=3 && argc()!=5 { fail("expected audit or audit4 DIR, or compile or compile4 SOURCE SPEC DIR"); }
+    let n=arg(1,path);
+    if is(path,n,"audit4") || is(path,n,"compile4") { wide=1; }
+    if argc()==3 && (is(path,n,"audit") || is(path,n,"audit4")) { suite=1; }
+    else { if argc()!=5 || (!is(path,n,"compile") && !is(path,n,"compile4")) { return 64; } }
+    if wide==1 { loadBook(); }
+    prefix=arg(argc()-1,folder);
+    if prefix==0 || folder[0]==45 { fail("invalid destination"); }
+    try mkdir(folder,prefix,448) else { fail("destination must be new"); }
+    if suite==1 {
+      if wide==1 { auditFour(); } else { audit(); }
+    } else {
+      let baseX=compile(0,1);
+      let baseA=compile(1,1);
+      let baseW=compile(2,1);
+      if wide==1 {
+        fourth=65280;
+        mask=bit(run(2,43690,52428,61680),65535);
+      } else { mask=bit(run(2,170,204,240),255); }
+      verify();
+      let x=eligible(baseX,sizeX);
+      let a=eligible(baseA,sizeA);
+      let w=eligible(baseW,sizeW);
+      promote(0,x); promote(1,a); promote(2,w);
+      say("table selection { signature ops old_x86 new_x86 old_arm new_arm old_web new_web take_x86 take_arm take_web");
+      fieldValue(mask); fieldValue(gates); fieldValue(baseX); fieldValue(sizeX);
+      fieldValue(baseA); fieldValue(sizeA); fieldValue(baseW); fieldValue(sizeW);
+      fieldValue(x); fieldValue(a); say(w);
+      say("}");
+    }
+    say("table builds { count elapsed_ns");
+    fieldValue(calls); say(nanos);
+    say("}");
+    let p=put(text,0,"verified");
+    text[p]=10;
+    return save(11,p+1);
+  }
+}

@@ -1,0 +1,80 @@
+  # Cross-check the histogram method with a direct scan of every policy.
+  proc verifySweep(expected) {
+    var i=0;
+    var better=0;
+    var minimum=training;
+    var checked=0;
+    while i<16 {
+      var t=0;
+      while t<1792 {
+        child[i]=t;
+        let v=evaluate(1);
+        if editCost[1792*i+t]!=v { fail("wrong substitution price"); }
+        if v<training { better+=1; }
+        if v<minimum { minimum=v; }
+        checked+=1;
+        if t==0 { t=256; } else { t+=1; }
+      }
+      child[i]=parent[i];
+      var j=0;
+      while j<i {
+        child[i]=parent[j]; child[j]=parent[i];
+        let v=evaluate(1);
+        if editCost[1792*i+1+j]!=v || editCost[1792*j+1+i]!=v { fail("wrong swap price"); }
+        if v<training { better+=1; }
+        if v<minimum { minimum=v; }
+        checked+=1;
+        child[i]=parent[i]; child[j]=parent[j];
+        j+=1;
+      }
+      i+=1;
+    }
+    if checked!=24712 || better!=expected || minimum!=bestLoss { fail("inconsistent neighborhood"); }
+    return 0;
+  }
+
+  proc main() {
+    if argc()>2 || (argc()==2 && !is(args,arg(1,args),"verify")) { fail("expected optional verify"); }
+    let startTime=tick();
+    partition(); catalog(); prepare(); compressRows(); readLog();
+    var i=0;
+    while i<16 { child[i]=parent[i]; i+=1; }
+    let begin=tick();
+    say("table neighborhood { iteration training better best dev");
+    var iteration=0;
+    var improvementsFound=1;
+    while iteration<128 && improvementsFound!=0 {
+      improvementsFound=sweep();
+      if argc()==2 { verifySweep(improvementsFound); }
+      fieldValue(iteration); fieldValue(training); fieldValue(improvementsFound); fieldValue(bestLoss);
+      if improvementsFound>0 {
+        if swapWith<16 { child[swapWith]=parent[position]; }
+        child[position]=replacement;
+        if bestLoss!=rawLoss(1) { fail("unverified edit"); }
+        training=bestLoss;
+        i=0;
+        while i<16 { parent[i]=child[i]; i+=1; }
+      }
+      let dev=rawLoss(2);
+      say(dev);
+      if dev<validation {
+        validation=dev;
+        i=0;
+        while i<16 { champion[i]=child[i]; i+=1; }
+      }
+      iteration+=1;
+    }
+    let elapsed=tick()-begin;
+    say("}");
+    if improvementsFound!=0 { fail("sweep limit"); }
+    say("table neighborhood_check { steps original_accepts original_promotions seedstate validation setup_ns search_ns");
+    fieldValue(stepNo); fieldValue(improvements); fieldValue(promotions);
+    fieldValue(rng); fieldValue(validation); fieldValue(begin-startTime); say(elapsed);
+    say("}");
+    say("table terminal { position parent selected");
+    i=0;
+    while i<16 { fieldValue(i); fieldValue(parent[i]); say(champion[i]); i+=1; }
+    say("}");
+    return 0;
+  }
+}
