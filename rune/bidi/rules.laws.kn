@@ -1,5 +1,8 @@
-law next(a,b) req 0<=a<=123 && 0<=b<=1 =
-  a<main(0,a,b,0,0)<=a+2 && bit(main(0,a,b,0,0),1)==b
+# Split the two directions so each parity proof stays within the solver budget.
+law next_ltr(a) req 0<=a<=123 =
+  a<main(0,a,0,0,0)<=a+2 && bit(main(0,a,0,0,0),1)==0
+law next_rtl(a) req 0<=a<=123 =
+  a<main(0,a,1,0,0)<=a+2 && bit(main(0,a,1,0,0),1)==1
 law limit(b) req 0<=b<=1 = main(0,125,b,0,0)==-1 && main(0,124,0,0,0)==-1
 law equal(a,l) req 0<=a<=1 = main(1,a,a,l,0)==a
 law mixed(a,b,l) req a!=b = main(1,a,b,l,0)==bit(l,1)
