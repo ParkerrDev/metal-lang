@@ -1,0 +1,434 @@
+# Run as a child. The caller keeps its event loop running and reads stdout to EOF.
+# Success emits NUL-separated absolute paths. Cancellation emits no bytes.
+task {
+  buf tx[4096];
+  buf rx[2097152];
+  buf paths[1048576];
+  buf name_[256];
+  buf handle[4096];
+  buf owner[256];
+  # 0 Attach files, 1 Save a copy, 2 default open, 3 default folder.
+  var dialog_mode;
+  var hn;
+  var on;
+  buf address[4096];
+  buf socket_path[108];
+  words bus[1];
+  var deadline;
+  var pos;
+  var body;
+  var stop;
+  var serial;
+  var sender;
+  var object;
+  var iface;
+  var member;
+  var signature;
+
+  proc align4(x) { return (x+3)/4*4; }
+  proc align8(x) { return (x+7)/8*8; }
+  proc hex_digit(c) {
+    if c>=48 && c<=57 { return c-48; }
+    if c>=65 && c<=70 { return c-55; }
+    if c>=97 && c<=102 { return c-87; }
+    return -1;
+  }
+
+  proc bus_path() {
+    let key=put(name_,0,"DBUS_SESSION_BUS_ADDRESS");
+    try let n=getenv(name_,key,address) else {
+      if errno()!=2 { return 0; }
+      let k=put(name_,0,"XDG_RUNTIME_DIR");
+      try let m=getenv(name_,k,socket_path) else { return 0; }
+      if m<1 || m>103 { return 0; }
+      return put(socket_path,m,"/bus");
+    }
+    let prefix=put(name_,0,"unix:path=");
+    if n<=prefix || cmpbytes(address,0,name_,0,prefix)!=0 { return 0; }
+    var i=prefix;
+    var j=0;
+    while i<n && address[i]!=44 && address[i]!=59 {
+      if j>=107 { return 0; }
+      var c=address[i];
+      if c==37 {
+        if i+2>=n { return 0; }
+        let a=hex_digit(address[i+1]);
+        let b=hex_digit(address[i+2]);
+        if a<0 || b<0 { return 0; }
+        c=a*16+b; i=i+2;
+      }
+      if c==0 { return 0; }
+      socket_path[j]=c; j=j+1; i=i+1;
+    }
+    return j;
+  }
+
+  proc receive(start,limit) {
+    var p=start;
+    while p<limit {
+      var ms= -1;
+      if deadline>0 {
+        try let now=monotonic() else { return 0; }
+        if now>=deadline { return 0; }
+        ms=(deadline-now+999999)/1000000;
+      }
+      try let ready=waitfds(bus,1,0,ms) else { return 0; }
+      if ready!=1 { return 0; }
+      try let got=read(bus[0],rx,p,limit-p) else { return 0; }
+      if got==0 { return 0; }
+      p=p+got;
+    }
+    return 1;
+  }
+
+  proc authenticate() {
+    try let uid=realuid() else { return 0; }
+    tx[0]=0;
+    var i=put(tx,1,"AUTH EXTERNAL ");
+    # The ASCII decimal UID, hex encoded.
+    var divisor=1;
+    while divisor<=uid/10 { divisor=divisor*10; }
+    while divisor>0 {
+      tx[i]=51; tx[i+1]=48+uid/divisor%10;
+      divisor=divisor/10; i=i+2;
+    }
+    tx[i]=13; tx[i+1]=10;
+    try write(bus[0],tx,0,i+2) else { return 0; }
+    i=0;
+    while i<512 {
+      if receive(i,i+1)==0 { return 0; }
+      i=i+1;
+      if rx[i-1]==10 {
+        if i<6 || rx[0]!=79 || rx[1]!=75 || rx[2]!=32 || rx[i-2]!=13 { return 0; }
+        let m=put(tx,0,"BEGIN");
+        tx[m]=13; tx[m+1]=10;
+        try write(bus[0],tx,0,m+2) else { return 0; }
+        return 1;
+      }
+    }
+    return 0;
+  }
+
+  # D-Bus little-endian method calls. Header fields are aligned (yv) structs.
+  proc field(code,kind) {
+    pos=align8(pos);
+    tx[pos]=code; tx[pos+1]=1; tx[pos+2]=kind; pos=pos+4;
+    return pos+4;
+  }
+  proc string_end(after) {
+    store32(tx,pos,after-pos-4);
+    pos=after+1;
+    return pos;
+  }
+  proc sig_end(after) {
+    tx[pos]=after-pos-1;
+    pos=after+1;
+    return pos;
+  }
+  proc boolean_option(after) {
+    let tag=string_end(after);
+    pos=align4(sig_end(put(tx,tag+1,"b")));
+    store32(tx,pos,1); pos=pos+4;
+    return pos;
+  }
+  proc request(id) {
+    var i=0;
+    while i<len(tx) { tx[i]=0; i=i+1; }
+    tx[0]=108; tx[1]=1; tx[3]=1;
+    store32(tx,8,id);
+    pos=16;
+    if id<=3 {
+      pos=string_end(put(tx,field(1,111),"/org/freedesktop/DBus"));
+      pos=string_end(put(tx,field(2,115),"org.freedesktop.DBus"));
+      pos=string_end(put(tx,field(6,115),"org.freedesktop.DBus"));
+      if id==1 { pos=string_end(put(tx,field(3,115),"Hello")); }
+      else {
+        pos=string_end(put(tx,field(3,115),"AddMatch"));
+        let tag=field(8,103);
+        pos=sig_end(put(tx,tag-3,"s"));
+      }
+    } else {
+      pos=string_end(put(tx,field(1,111),"/org/freedesktop/portal/desktop"));
+      pos=string_end(put(tx,field(2,115),"org.freedesktop.portal.FileChooser"));
+      pos=string_end(put(tx,field(6,115),"org.freedesktop.portal.Desktop"));
+      if dialog_mode==1 { pos=string_end(put(tx,field(3,115),"SaveFile")); }
+      else { pos=string_end(put(tx,field(3,115),"OpenFile")); }
+      let tag=field(8,103);
+      pos=sig_end(put(tx,tag-3,"ssa{sv}"));
+    }
+    store32(tx,12,pos-16);
+    let start=align8(pos);
+    pos=start;
+    if id==2 {
+      pos=string_end(put(tx,pos+4,"type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'"));
+    }
+    if id==3 {
+      pos=string_end(put(tx,pos+4,"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop'"));
+    }
+    if id==4 {
+      # Empty parent for a standalone dialog.
+      pos=pos+8;
+      if dialog_mode==1 { pos=align4(string_end(put(tx,pos+4,"Save a copy"))); }
+      else {
+        if dialog_mode==0 { pos=align4(string_end(put(tx,pos+4,"Attach files"))); }
+        else { pos=align4(string_end(pos+4)); }
+      }
+      let size_=pos;
+      pos=align8(pos+4);
+      let first=pos;
+      if dialog_mode==0 { pos=align8(boolean_option(put(tx,pos+4,"multiple"))); }
+      if dialog_mode==3 { pos=align8(boolean_option(put(tx,pos+4,"directory"))); }
+      pos=align8(boolean_option(put(tx,pos+4,"modal")));
+      let tag=string_end(put(tx,pos+4,"handle_token"));
+      pos=align4(sig_end(put(tx,tag+1,"s")));
+      pos=string_end(put(tx,pos+4,"rune_open"));
+      store32(tx,size_,pos-first);
+    }
+    store32(tx,4,pos-start);
+    try write(bus[0],tx,0,pos) else { return 0; }
+    return 1;
+  }
+
+  # A wire string or signature is valid only inside its enclosing field.
+  proc next_string(at,limit) {
+    if at+5>limit { return -1; }
+    let after=at+4+load32(rx,at);
+    if after>=limit || rx[after]!=0 { return -1; }
+    return after+1;
+  }
+  proc next_sig(at,limit) {
+    if at+2>limit { return -1; }
+    let after=at+1+rx[at];
+    if after>=limit || rx[after]!=0 { return -1; }
+    return after+1;
+  }
+  proc matches(at,n) {
+    if at>0 && load32(rx,at)==n && cmpbytes(rx,at+4,name_,0,n)==0 { return 1; }
+    return 0;
+  }
+  proc sig_is(at,n) {
+    if at>0 && rx[at]==n && cmpbytes(rx,at+1,name_,0,n)==0 { return 1; }
+    return 0;
+  }
+  proc frame() {
+    if receive(0,16)==0 || rx[0]!=108 || rx[3]!=1 { return 0; }
+    let limit=16+load32(rx,12);
+    body=align8(limit);
+    stop=body+load32(rx,4);
+    if limit>65536 || stop>len(rx) || receive(16,stop)==0 { return 0; }
+    serial=0; sender=0; object=0; iface=0; member=0; signature=0;
+    var p=16;
+    while p<limit {
+      if p+4>limit || rx[p+1]!=1 || rx[p+3]!=0 { return 0; }
+      let code=rx[p];
+      let kind=rx[p+2];
+      p=p+4;
+      if kind==115 || kind==111 {
+        if code==1 { object=p; }
+        if code==2 { iface=p; }
+        if code==3 { member=p; }
+        if code==7 { sender=p; }
+        p=next_string(p,limit);
+      } else {
+        if kind==117 {
+          if p+4>limit { return 0; }
+          if code==5 { serial=load32(rx,p); }
+          p=p+4;
+        } else {
+          if kind!=103 { return 0; }
+          if code==8 { signature=p; }
+          p=next_sig(p,limit);
+        }
+      }
+      if p<0 { return 0; }
+      p=align8(p);
+    }
+    if sender==0 { return 0; }
+    return rx[1];
+  }
+
+  # Match Rune's portal URI format. An invalid percent escape stays literal.
+  # NUL is reserved for the IPC separator and cannot occur in a Linux path.
+  proc decode_uri(at,last,offset) {
+    let prefix=put(name_,0,"file://");
+    if last-at<=prefix || cmpbytes(rx,at,name_,0,prefix)!=0 { return -1; }
+    var p=at+prefix;
+    if rx[p]!=47 {
+      let n=put(name_,0,"localhost");
+      if last-p<=n || rx[p+n]!=47 { return -1; }
+      var i=0;
+      while i<n {
+        let c=rx[p+i];
+        if c!=name_[i] && c+32!=name_[i] { return -1; }
+        i=i+1;
+      }
+      p=p+n;
+    }
+    var j=offset;
+    if j>0 {
+      if j>=len(paths) { return -1; }
+      paths[j]=0; j=j+1;
+    }
+    while p<last && rx[p]!=63 && rx[p]!=35 {
+      var b=rx[p];
+      if b==37 && p+2<last {
+        let hi=hex_digit(rx[p+1]);
+        let lo=hex_digit(rx[p+2]);
+        if hi>=0 && lo>=0 { b=hi*16+lo; p=p+2; }
+      }
+      if b==0 || j>=len(paths) { return -1; }
+      paths[j]=b; j=j+1; p=p+1;
+    }
+    return j;
+  }
+  proc decode_all(at,limit) {
+    var p=at;
+    var n=0;
+    while p<limit {
+      p=align4(p);
+      let after=next_string(p,limit);
+      if after<0 { return -1; }
+      if dialog_mode==0 || n==0 { n=decode_uri(p+4,after-1,n); }
+      if n<0 { return -1; }
+      p=after;
+    }
+    return n;
+  }
+  proc response() {
+    if sig_is(signature,put(name_,0,"ua{sv}"))==0 || body+8>stop { return -1; }
+    let status=load32(rx,body);
+    if status==1 || status==2 { return 0; }
+    if status!=0 || body+8+load32(rx,body+4)!=stop { return -1; }
+    var p=body+8;
+    var count=0;
+    var seen=0;
+    while p<stop {
+      let key=align8(p);
+      let tag=next_string(key,stop);
+      if tag<0 { return -1; }
+      let value=next_sig(tag,stop);
+      if value<0 { return -1; }
+      p=align4(value);
+      if p+4>stop { return -1; }
+      # The portal treats a mistyped uris field like a missing selection.
+      if matches(key,put(name_,0,"uris"))==1 && sig_is(tag,put(name_,0,"as"))==1 {
+        if seen!=0 { return -1; }
+        seen=1;
+        let first=p+4;
+        p=first+load32(rx,p);
+        if p>stop { return -1; }
+        count=decode_all(first,p);
+        if count<0 { return -1; }
+      } else {
+        if sig_is(tag,put(name_,0,"b"))==1 || sig_is(tag,put(name_,0,"u"))==1 {
+          p=p+4;
+        } else {
+          if sig_is(tag,put(name_,0,"(sa(us))"))==1 {
+            let after=next_string(align8(p),stop);
+            if after<0 { return -1; }
+            p=align4(after);
+          } else {
+            if sig_is(tag,put(name_,0,"a(ss)"))==0 { return -1; }
+          }
+          if p+4>stop { return -1; }
+          p=align8(p+4)+load32(rx,p);
+          if p>stop { return -1; }
+        }
+      }
+    }
+    return count;
+  }
+
+  proc remember_owner() {
+    on=load32(rx,sender);
+    if on<1 || on>len(owner) || rx[sender+4]!=58 { return 0; }
+    copybytes(owner,0,rx,sender+4,on);
+    return 1;
+  }
+  proc from_owner(at) {
+    if on>0 && at>0 && load32(rx,at)==on && cmpbytes(rx,at+4,owner,0,on)==0 { return 1; }
+    return 0;
+  }
+  proc requested(at) {
+    if at>0 && load32(rx,at)==hn && cmpbytes(rx,at+4,handle,0,hn)==0 { return 1; }
+    return 0;
+  }
+  proc predict_handle() {
+    if next_string(body,stop)!=stop || stop-body<7 || stop-body>260 || rx[body+4]!=58 { return 0; }
+    hn=put(handle,0,"/org/freedesktop/portal/desktop/request/");
+    var i=body+5;
+    while i<stop-1 {
+      handle[hn]=rx[i];
+      if rx[i]==46 { handle[hn]=95; }
+      i=i+1; hn=hn+1;
+    }
+    hn=put(handle,hn,"/rune_open");
+    return 1;
+  }
+  proc setup(id) {
+    if request(id)==0 { return 0; }
+    var kind=frame();
+    while kind==4 { kind=frame(); }
+    if kind!=2 || serial!=id || matches(sender,put(name_,0,"org.freedesktop.DBus"))==0 { return 0; }
+    if id==1 { return predict_handle(); }
+    return 1;
+  }
+  proc chooser() {
+    if request(4)==0 { return -1; }
+    var waiting=1;
+    var early= -2;
+    while 1==1 {
+      let kind=frame();
+      if kind==2 && waiting==1 && serial==4 {
+        if sig_is(signature,put(name_,0,"o"))==0 || next_string(body,stop)!=stop { return -1; }
+        if early!= -2 && from_owner(sender)==1 && requested(body)==1 { return early; }
+        hn=load32(rx,body);
+        if hn<1 || hn>len(handle) || remember_owner()==0 { return -1; }
+        copybytes(handle,0,rx,body+4,hn);
+        waiting=0;
+        # No deadline on the user's choice.
+        deadline=0;
+      } else {
+        if kind!=4 { return -1; }
+        if matches(sender,put(name_,0,"org.freedesktop.DBus"))==1 &&
+           matches(member,put(name_,0,"NameOwnerChanged"))==1 {
+          let prior=next_string(body,stop);
+          if prior<0 || next_string(prior,stop)<0 { return -1; }
+          if from_owner(prior)==1 { return -1; }
+        }
+        if matches(iface,put(name_,0,"org.freedesktop.portal.Request"))==1 &&
+           matches(member,put(name_,0,"Response"))==1 && requested(object)==1 {
+          if waiting==0 {
+            if from_owner(sender)==1 { return response(); }
+          } else {
+            if remember_owner()==0 { return -1; }
+            early=response();
+          }
+        }
+      }
+    }
+    return -1;
+  }
+  proc main() {
+    if argc()==2 {
+      try let size_mode=arg(1,name_) else { return 64; }
+      if size_mode==4 && cmpbytes(name_,0,tx,0,put(tx,0,"save"))==0 { dialog_mode=1; }
+      if size_mode==6 && cmpbytes(name_,0,tx,0,put(tx,0,"single"))==0 { dialog_mode=2; }
+      if size_mode==6 && cmpbytes(name_,0,tx,0,put(tx,0,"folder"))==0 { dialog_mode=3; }
+      if dialog_mode==0 { return 64; }
+    } else { if argc()!=1 { return 64; } }
+    let n=bus_path();
+    if n<1 || socket_path[0]!=47 { return 1; }
+    try let fd=localconnect(socket_path,n) else { return 2; }
+    bus[0]=fd;
+    try let now=monotonic() else { return 3; }
+    deadline=now+30000000000;
+    if authenticate()==0 { return 4; }
+    if setup(1)==0 { return 5; }
+    if setup(2)==0 || setup(3)==0 { return 6; }
+    let size_=chooser();
+    if size_<0 { return 7; }
+    if size_>0 { write(1,paths,0,size_); }
+    return 0;
+  }
+}

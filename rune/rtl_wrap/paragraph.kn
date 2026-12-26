@@ -77,24 +77,9 @@
     return row+1;
   }
 
-  proc rw_prepare(size,mode,version,pixels,width,anywhere) {
-    let policy = rw_options(anywhere);
-    if size < 0 || size > 4096 || pixels < 1 || pixels > 128 || width < 1 || width > 65535 ||
-       policy < 0 { fail("invalid wrap request"); }
-    rw_reply[0].lines = 0;
-    rw_reply[0].atoms = 0;
-    rw_reply[0].glyphs = 0;
-    if mode < 0 || mode > 2 { fail("invalid bidi mode"); }
-    if version != 17 && version != 18 { fail("invalid grapheme profile"); }
-    if size == 0 && policy%2 == 1 {
-      rw_reply[0].status = 5;
-      return 5;
-    }
-    var status = 0;
-    if policy == 1 { status = rw_measure(size,mode,version,pixels); }
-    else { status = rw_measure_policy(size,mode,version,pixels,policy); }
-    rw_reply[0].status = status;
-    if status != 0 { return status; }
+  # Reuse an intact successful measurement when only the width changes.
+  # The caller owns the text, cluster, break and direction scratch space.
+  proc rw_reflow(size,pixels,width,anywhere) {
     let n = bd_size[0].atoms;
     let rows = rw_breaks(n,pixels,width,anywhere%2);
     if bh_index(size,rows) != 0 {
@@ -121,4 +106,25 @@
     rw_reply[0].atoms = n;
     rw_reply[0].glyphs = rt_used;
     return 0;
+  }
+
+  proc rw_prepare(size,mode,version,pixels,width,anywhere) {
+    let policy = rw_options(anywhere);
+    if size < 0 || size > 4096 || pixels < 1 || pixels > 128 || width < 1 || width > 65535 ||
+       policy < 0 { fail("invalid wrap request"); }
+    rw_reply[0].lines = 0;
+    rw_reply[0].atoms = 0;
+    rw_reply[0].glyphs = 0;
+    if mode < 0 || mode > 2 { fail("invalid bidi mode"); }
+    if version != 17 && version != 18 { fail("invalid grapheme profile"); }
+    if size == 0 && policy%2 == 1 {
+      rw_reply[0].status = 5;
+      return 5;
+    }
+    var status = 0;
+    if policy == 1 { status = rw_measure(size,mode,version,pixels); }
+    else { status = rw_measure_policy(size,mode,version,pixels,policy); }
+    rw_reply[0].status = status;
+    if status != 0 { return status; }
+    return rw_reflow(size,pixels,width,anywhere);
   }

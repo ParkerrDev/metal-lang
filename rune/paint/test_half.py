@@ -61,12 +61,13 @@ def samples():
 
 def probe(n):
     word = (HERE / "scalars.kn").read_text().split("  proc field(")[0]
-    clip_half = (HERE / "clip.kn").read_text().split("  proc clip_radius(")[0]
+    clip_half = (HERE / "edge.kn").read_text().split("  proc clip_abs(")[0]
     return f"""task {{
   buf input[{n * 4}];
   buf output[{n * 12}];
 {word}
 {clip_half}
+{(HERE / "round_half.kn").read_text()}
 {(HERE / "half.kn").read_text()}
   proc main() {{
     var used = 0;

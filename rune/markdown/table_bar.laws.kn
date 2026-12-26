@@ -1,0 +1,12 @@
+law visible(w_,m_) = main(0,w_,m_) == int(w_>=2048 && m_>32768)
+law ready(age_,hold_) = main(1,age_,hold_) == int(age_>140000 || hold_>0)
+law clock(hold_,dt_) = {
+  let v_=main(2,hold_,dt_);
+  0<=v_<=800000 && v_<=max(0,hold_) && (dt_<hold_ || v_==0)
+}
+law follow(t_,d_) = {
+  let v_=main(3,t_,d_);
+  0<=v_<=500000 && ((d_>=-32768 && d_<=32768) || v_==500000)
+}
+law cut(t_,d_) = main(4,t_,d_)==0
+law landed(d_) = main(5,d_,0)==int(-1<=d_<=1)

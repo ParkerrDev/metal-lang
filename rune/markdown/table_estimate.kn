@@ -1,0 +1,45 @@
+  # Rune's table/window.rs. Count Unicode scalars without shaping glyphs.
+  # The caller supplies rendered UTF-8 and widths including horizontal padding.
+  proc md_cell_lines(s,n,width_:f32,natural:f32,padding:f32,font_:f32,anywhere):f32 {
+    if width_ >= natural { return f32(1+countbyte(ar,s,n,10)); }
+    var inner = width_-padding;
+    if inner < f32(1) { inner = f32(1); }
+    var total = f32(0);
+    var start = s;
+    while start <= s+n {
+      let stop = findbyte(ar,start,s+n-start,10);
+      var wrap = anywhere;
+      var chars = 0;
+      var p = start;
+      while p < stop {
+        let c = ar[p];
+        if c < 128 || c >= 192 { chars = chars+1; }
+        if c >= 128 || c == 32 || (c >= 9 && c <= 13) { wrap = 1; }
+        p = p+1;
+      }
+      var lines = f32(1);
+      if wrap == 1 {
+        let ratio = f32(chars)*font_*(f32(52)/f32(100))/inner;
+        if ratio >= f32(8388608) { lines = ratio; }
+        if ratio > f32(1) && ratio < f32(8388608) {
+          # Round to the nearest integer at the binary32 unit boundary.
+          let bias = f32(8388608);
+          lines = ratio+bias-bias;
+          if lines < ratio { lines = lines+f32(1); }
+        }
+      }
+      total = total+lines;
+      start = stop+1;
+    }
+    return total;
+  }
+
+  # Take the maximum cell line count across a row, with a minimum of one.
+  # The neutral rule precedes every body row. A card can omit its first divider.
+  proc md_row_estimate(lines:f32,leading:f32,pad_y:f32,card,divider,bottom:f32):f32 {
+    var count = lines;
+    if count < f32(1) { count = f32(1); }
+    var rule = f32(1)/f32(2);
+    if card == 1 { rule = f32(divider); }
+    return count*leading+f32(2)*pad_y+rule+bottom;
+  }

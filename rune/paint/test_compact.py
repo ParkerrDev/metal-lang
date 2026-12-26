@@ -94,7 +94,7 @@ def largest_packet():
     red = [0] * 4 + [1] + [0] * 14 + [1]
     skipped = _panel(1, UNIT, matrix=red, opacity=0)
     scene["primitives"] = [skipped] * 4095 + [_panel(1, UNIT, matrix=red)]
-    packet = pack(scene)
+    packet = pack(dict(scene, fade_stops=[0, 0]), cpu=False)
     if len(packet) != COMPACT.input_bytes:
         raise AssertionError("compact input envelope does not fit maximum scene")
     return "maximum packet", packet, bytes.fromhex("ff0000ff00000000"), True

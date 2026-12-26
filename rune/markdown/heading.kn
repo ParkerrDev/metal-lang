@@ -1,0 +1,4 @@
+# Neutral Rune heading metrics, in points. Levels 4 to 6 share muted ink.
+fn md_top(level) = if level == 1 { 28 } else { if level == 2 { 24 } else { 20 } }
+fn md_bottom(level) = if level == 1 { 12 } else { if level == 2 { 10 } else { 8 } }
+fn md_line(level) = if level <= 2 { 24 } else { 20 }

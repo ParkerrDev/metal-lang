@@ -1,0 +1,72 @@
+  # A record has an ordinal, a boolean and an optional source. Zero
+  # means any source. A positive length is one plus the source byte count.
+  proc md_wrap_load(size_) {
+    let count_=load32(out,0);
+    if count_>len(md_wrap_owner) { fail("too many code wrap owners"); }
+    var p_=4;
+    var i_=0;
+    while i_<count_ {
+      if p_+8>size_ { fail("short code wrap owner"); }
+      md_wrap_owner[i_]=p_;
+      let name_=load32(out,p_);
+      var left_=load32(out,p_+4);
+      p_=p_+8;
+      if name_<1 || name_>64 || left_>8192 || p_+name_>size_ { fail("invalid code wrap owner"); }
+      p_=p_+name_;
+      var last_=-1;
+      while left_>0 {
+        if p_+12>size_ { fail("short code wrap rule"); }
+        let index_=load32(out,p_);
+        let enabled_=load32(out,p_+4);
+        let size_code_=load32(out,p_+8);
+        if index_<=last_ || enabled_>1 || size_code_>65537 { fail("invalid code wrap rule"); }
+        last_=index_;
+        p_=p_+12;
+        if size_code_>0 { p_=p_+size_code_-1; }
+        if p_>size_ { fail("short code wrap source"); }
+        left_=left_-1;
+      }
+      md_wrap_end[i_]=p_;
+      i_=i_+1;
+    }
+    if p_!=size_ { fail("trailing code wrap bytes"); }
+    copybytes(md_wrap_records,0,out,0,size_);
+    md_wrap_count=count_;
+    return 0;
+  }
+
+  proc md_wrap_begin(s_,n_) {
+    md_wrap_index=0;
+    md_wrap_at=0;
+    md_wrap_stop=0;
+    var i_=0;
+    while i_<md_wrap_count {
+      let p_=md_wrap_owner[i_];
+      if load32(md_wrap_records,p_)==n_ && cmpbytes(ar,s_,md_wrap_records,p_+8,n_)==0 {
+        md_wrap_at=p_+8+n_;
+        md_wrap_stop=md_wrap_end[i_];
+        return 0;
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # The caller skips diff rows. Mermaid consumes an ordinal even when
+  # its fallback card bypasses the ordinary code wrap policy.
+  proc md_wrap_next(kind_,s_,n_,default_) {
+    let i_=md_wrap_index;
+    md_wrap_index=i_+1;
+    var enabled_=default_;
+    if md_wrap_at<md_wrap_stop && load32(md_wrap_records,md_wrap_at)==i_ {
+      let p_=md_wrap_at;
+      let size_=load32(md_wrap_records,p_+8);
+      md_wrap_at=p_+12;
+      if size_==0 || (size_==n_+1 && cmpbytes(ar,s_,md_wrap_records,p_+12,n_)==0) {
+        enabled_=load32(md_wrap_records,p_+4);
+      }
+      if size_>0 { md_wrap_at=md_wrap_at+size_-1; }
+    }
+    if kind_==2 { return 0; }
+    return enabled_;
+  }

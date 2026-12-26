@@ -1,0 +1,14 @@
+# One edge of a directed selection, against a nonempty atomic label.
+# Use byte positions at UTF-8 boundaries. Evaluate both edges against
+# the original pair. Outside a label, including its ends, nothing moves.
+# For an interior caret, 0 picks the nearest edge (ties go right),
+# 1 moves left, and 2 moves right or covers an insertion range.
+fn field_pill(size, edge, other, start, stop, mode) =
+  if 0 <= edge <= size && 0 <= other <= size &&
+     0 <= start < stop <= size && 0 <= mode <= 2 {
+    if edge <= start || stop <= edge { edge } else {
+      if edge < other { start } else {
+      if edge > other { stop } else {
+      if mode == 1 || (mode == 0 && edge-start < stop-edge) { start } else { stop } } } }
+  } else { -1 }
+

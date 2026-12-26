@@ -1,10 +1,11 @@
 # Linux task process ABI
 
 Copy the half-open text range `[proc_begin, proc_end)` as a unit. It starts
-with six little-endian signed 32-bit offsets relative to `proc_begin`. Call
+with fourteen little-endian signed 32-bit offsets relative to `proc_begin`. Call
 entry `i` at `proc_begin + offset[i]`. The blob uses base integer
-instructions and direct Linux syscalls. It has no relocations. The [x86-64](proc-x86_64.s)
-and [AArch64](proc-aarch64.s) tables have the same entry order.
+instructions and direct Linux syscalls.
+The [x86-64](proc-x86_64.s) and [AArch64](proc-aarch64.s) tables have
+the same entry order and no relocations. Align the AArch64 copy to four bytes.
 
 Use the [task calling convention](abi.md). The sixth argument is r9 on
 x86-64 and x5 on AArch64. Entries 0 and 5 read the environment through
@@ -20,6 +21,19 @@ sign reversed. Allow 4,352 bytes of stack below the entry stack pointer.
 | 3 | waitfds(base, count, n, writeMask, ms) | Readiness mask, zero on timeout. |
 | 4 | monotonic() | `CLOCK_MONOTONIC` in nanoseconds. |
 | 5 | getenv(nameBase, nameCapacity, length, outBase, outCapacity) | Value length in bytes. |
+| 6 | unixseconds() | Whole CLOCK_REALTIME seconds since the Unix epoch. Dates before the epoch report EOVERFLOW. |
+| 7 | ttysize(fd) | TIOCGWINSZ rows plus 65536 times columns. Descriptors outside 0 to 2147483647 report EINVAL. |
+| 8 | cloexec(fd) | Set FD_CLOEXEC with F_SETFD. Return zero on success. |
+| 9 | localconnect(pathBase, pathCapacity, length) | Connected nonblocking AF_UNIX stream with FD_CLOEXEC. |
+| 10 | memoryfile() | Empty, anonymous memfd with FD_CLOEXEC. |
+| 11 | sendfd(socket, fd, dataBase, capacity, length) | Count from sendmsg with MSG_NOSIGNAL and one SCM_RIGHTS descriptor. |
+| 12 | recvfds(socket, dataBase, capacity, length, rightsBase, count) | Receive bytes and up to eight close-on-exec descriptors. Store the descriptor count in word zero. |
+| 13 | pipefds(endsBase, count) | Zero on success. Write the blocking read and write descriptors to words 0 and 1 with FD_CLOEXEC. Fewer than two words gives EINVAL. |
+
+The path must be absolute, contain no zero byte and occupy 1 to 107 bytes
+within the supplied buffer. Invalid input returns EINVAL before socket
+creation. Failed connects close the new descriptor and preserve errno.
+The adapter uses SOCK_NONBLOCK so a full listen queue returns EAGAIN.
 
 ## Spawn
 
@@ -98,11 +112,35 @@ task's own parent passed without that flag. There is no sandbox, resource
 limit or descriptor ownership proof. Waiting for a child that never exits
 blocks forever unless the caller uses waitfds with a deadline and kill.
 
+## Terminal supervisors
+
+The [x86-64](tty-x86_64.s) and [AArch64](tty-aarch64.s) adapters have
+their own four offsets relative to `tty_begin`. The compiler includes the
+table only when a task uses a supervisor operation. The register and
+error conventions match the process operations above. Allow 144 bytes of
+scratch stack in addition to the return address.
+
+| Index | Arguments | Result |
+| --- | --- | --- |
+| 0 | passfd(fd) | F_DUPFD with minimum 3. Reject values outside 0 through 2147483647 with EINVAL. |
+| 1 | ttywatch() | Create a nonblocking close-on-exec signalfd for signals 1, 2, 3, 15 and 20, then block them in the calling thread. On a mask failure, close the descriptor and return the original error. |
+| 2 | ttyget(base, capacity) | Check TCGETS on stdout, compare st_rdev for the two streams and copy TCGETS from stdin to the caller. A mismatch reports ENOTTY. |
+| 3 | ttyset(base, capacity) | TCSETS on stdin, retrying EINTR. |
+
+Both mode operations reject fewer than 36 bytes with EINVAL before any
+ioctl. The four little-endian flag words occupy bytes 0 through 15, the
+line discipline is byte 16 and the 19 control characters follow. This
+is the kernel layout on these two targets. A C library termios structure
+can have a different size.
+
 ## Reproduction
 
-Run `make proc-test` on Linux x86-64 with `qemu-aarch64-static`. It
-builds [the deadline runner](../../examples/spawn.kn) and
-[a probe](../../tests/proc/probe.kn) and checks streams, statuses, signals,
+Run `make proc-test` on x86-64 Linux with `qemu-aarch64-static`. The suite
+runs the same tests with the native and cross compilers. The AArch64
+adapter uses ppoll with a fresh timeout after each interruption. QEMU runs
+the task and its process adapter while the fixture programs run on the host.
+Both default and optimized builds exercise [the deadline runner](../../examples/spawn.kn) and
+[a probe](../../tests/proc/probe.kn) and check streams, statuses, signals,
 `PATH` search, environment edits, working directories, stream modes, the
 child's signal state and descriptors, group timeouts, large outputs, malformed
 specs, argument checks and compile-time authority. It does not inject EINTR

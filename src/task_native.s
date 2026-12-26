@@ -4,10 +4,14 @@
 t_io: .quad 0
 t_equal: .quad 0
 t_error: .quad 0
+t_die: .quad 0
+t_statement_error: .quad 0
 t_bytes: .quad 0
 t_main: .quad 0
 t_fs: .quad 0
 t_proc: .quad 0
+t_mark: .quad 0
+t_tty: .quad 0
 allow_spawn: .quad 0
 spawn_seen: .quad 0
 t_files: .quad 0
@@ -24,6 +28,7 @@ t_crcbytes: .quad 0
 t_findrun: .quad 0
 t_zstdseq: .quad 0
 t_xxhstripes: .quad 0
+t_b3compress: .quad 0
 t_huffread: .quad 0
 t_dirrecord: .quad 0
 t_searchdir: .quad 0
@@ -188,6 +193,8 @@ task_init:
     mov edx,tx_error-tx_equal
     add rdx,rax
     mov [t_error],rdx
+    lea rdx,[rax+tx_die-tx_equal]
+    mov [t_die],rdx
     mov edx,tx_status-tx_equal
     mov ecx,[t_status]
     mov [rax+rdx],ecx
@@ -200,11 +207,50 @@ task_init:
     mov [t_error],rax
     arm TERROR
     mov rax,[code_end]
+    mov [t_die],rax
     arm TDIE
     cmp qword ptr [t_status],1
     jne 2f
     mov dword ptr [rax],0xd2800020
 2:  ret
+
+# Emit the message once, at the first statement call in a native task.
+# Modules keep their host continuation. WebAssembly has its own status check.
+t_check_statement:
+    cmp qword ptr [allow_net],0
+    jne 3f
+    cmp qword ptr [stream_mode],0
+    jne 3f
+    cmp qword ptr [wasm_target],0
+    jne 3f
+    cmp qword ptr [t_statement_error],0
+    jne 2f
+    dual IF_FALSE,0x48,0x85,0xc0,0x0f,0x84
+    call t_hole
+    push rax
+    mov rax,[code_end]
+    mov [t_statement_error],rax
+    cmp qword ptr [arm_target],0
+    jne 1f
+    mov esi,offset tx_statement
+    mov ecx,tx_statement_end-tx_statement
+    call append_code
+    jmp 4f
+1:  arm TSTATEMENT
+4:  dual JMP,0xe9
+    mov rax,[t_die]
+    call t_relative
+    pop rdi
+    jmp patch
+2:  push qword ptr [t_error]
+    mov rax,[t_statement_error]
+    mov [t_error],rax
+    dual TZERO,0x48,0x85,0xc0,0x0f,0x85
+    call t_reject
+    pop qword ptr [t_error]
+    ret
+3:  dual TZERO,0x48,0x85,0xc0,0x0f,0x85
+    jmp t_reject
 
 t_interrupt:
     cmp qword ptr [arm_target],0
@@ -217,12 +263,58 @@ t_interrupt:
 2:  dual TOK,0x48,0x85,0xc0,0x0f,0x88
     jmp t_reject
 
-# Process operations: spawn, reap and kill need --spawn. All six use
+t_mark_init:
+    cmp qword ptr [t_mark],0
+    jne 4f
+    dual JMP,0xe9
+    call t_hole
+    push rax
+    mov rax,[code_end]
+    mov [t_mark],rax
+    cmp qword ptr [arm_target],0
+    jne 2f
+    mov esi,offset mark_begin
+    mov ecx,mark_end-mark_begin
+    call append_code
+    jmp 3f
+2:  arm TMARK
+3:  pop rdi
+    call patch
+4:  ret
+
+# The launcher needs explicit child-process authority. Ordinary tasks
+# using ttysize never carry this table.
+t_tty_init:
+    cmp qword ptr [allow_spawn],1
+    je 1f
+    error "E09 terminal session control needs --io --spawn"
+1:  mov qword ptr [spawn_seen],1
+    cmp qword ptr [t_tty],0
+    jne 4f
+    dual JMP,0xe9
+    call t_hole
+    push rax
+    mov rax,[code_end]
+    mov [t_tty],rax
+    cmp qword ptr [arm_target],0
+    jne 2f
+    mov esi,offset tty_begin
+    mov ecx,tty_end-tty_begin
+    call append_code
+    jmp 3f
+2:  arm TTTY
+3:  pop rdi
+    call patch
+4:  ret
+
+# Process and local IPC operations need --spawn. All fourteen use
 # a shared target-specific adapter table.
 t_proc_init:
+    cmp r12,T_LOCALCONNECT
+    jae 7f
     cmp r12,T_KILL
     ja 1f
-    cmp qword ptr [allow_spawn],1
+7:  cmp qword ptr [allow_spawn],1
     jne proc_policy
     mov qword ptr [spawn_seen],1
 1:  cmp r12,T_SPAWN
@@ -249,16 +341,14 @@ t_proc_init:
     call patch
 6:  ret
 proc_policy:
-    error "E09 spawn, reap and kill need --io --spawn in a task without --net"
+    error "E09 localconnect, memoryfile, sendfd, recvfds, pipefds, spawn, reap and kill need --io --spawn in a task without --net"
 
-# File changes: create, resize, rename, unlink and mkdir need --files.
-# seek, sync and lock work on descriptors and need only --io. All eight
-# use the x86-64 adapter table. AArch64 has no adapter yet and fails closed.
+# File changes: create, resize, rename, rename_new, unlink, mkdir and rmdir need --files.
+# seek, sync and lock work on descriptors and need only --io. All ten
+# share one target-specific adapter table per executable.
 t_files_init:
     cmp qword ptr [stream_mode],0
     jne stream_policy
-    cmp qword ptr [arm_target],0
-    jne files_target
     cmp r12,T_CREATE
     je 1f
     cmp r12,T_RESIZE
@@ -273,16 +363,18 @@ t_files_init:
     push rax
     mov rax,[code_end]
     mov [t_files],rax
+    cmp qword ptr [arm_target],0
+    jne 4f
     mov esi,offset files_begin
     mov ecx,files_end-files_begin
     call append_code
-    pop rdi
+    jmp 5f
+4:  arm TFILES
+5:  pop rdi
     call patch
 3:  ret
 files_policy:
-    error "E09 create, resize, rename, unlink and mkdir need --io --files in a task without --net"
-files_target:
-    error "E09 file changes are not yet available on aarch64"
+    error "E09 create, resize, rename, rename_new, unlink, mkdir and rmdir need --io --files in a task without --net"
 
 # Copy the filesystem adapters once, behind an unconditional jump.
 # The code is shared even when the first use is in a skipped branch.
@@ -528,7 +620,13 @@ t_proc_call:
     je 5f
     web call
     ret
-5:
+5:  cmp qword ptr [t_opt],0
+    je .Lt_stack_call
+    cmp rbx,[symbols_imports]
+    jae .Lt_stack_call
+    cmp qword ptr [rbx+F_COUNT],2
+    je t_opt_predicate
+.Lt_stack_call:
 .ifndef LEAF_ONLY
     xor esi,esi
     call t_transfer
@@ -769,6 +867,8 @@ t_adapter:
     je .Ladapter_copyrows
     cmp edi,TA_ZSTDSEQ
     je .Ladapter_zstdseq
+    cmp edi,TA_B3COMPRESS
+    je .Ladapter_b3compress
     cmp edi,TA_XXHSTRIPES
     je .Ladapter_xxhstripes
     cmp edi,TA_HUFFREAD
@@ -860,6 +960,48 @@ t_adapter:
     dual UPOP,0x48,0x83,0xc4,32
     jmp .Ladapter_check
 .Ladapter_regular:
+    cmp edi,TA_LOCALCONNECT
+    jb 1f
+    cmp edi,TA_PIPEFDS
+    ja 1f
+    sub edi,TA_LOCALCONNECT-9
+    mov rax,[t_proc]
+    jmp .Ladapter_table
+1:  cmp edi,TA_RENAME_NEW
+    jne 1f
+    mov edi,9
+    mov rax,[t_files]
+    jmp .Ladapter_table
+1:  cmp edi,TA_RMDIR
+    jne 1f
+    mov edi,8
+    mov rax,[t_files]
+    jmp .Ladapter_table
+1:
+    cmp edi,TA_OPENPLAIN
+    jb 1f
+    cmp edi,TA_REALUID
+    ja 1f
+    sub edi,TA_OPENPLAIN
+    mov rax,[t_mark]
+    jmp .Ladapter_table
+1:
+    cmp edi,TA_PASSFD
+    jb 1f
+    cmp edi,TA_TTYSET
+    ja 1f
+    sub edi,TA_PASSFD
+    mov rax,[t_tty]
+    jmp .Ladapter_table
+1:
+    cmp edi,TA_UNIXSECONDS
+    jb 1f
+    cmp edi,TA_CLOEXEC
+    ja 1f
+    sub edi,TA_UNIXSECONDS-6
+    mov rax,[t_proc]
+    jmp .Ladapter_table
+1:
     cmp edi,TA_CMP_SHARED
     je .Ladapter_cmpbytes
     cmp edi,TA_CLAIMPAIR
@@ -1155,6 +1297,7 @@ byte_helper crcbytes,TCRCBYTES
 byte_helper findrun,TFINDRUN,.Ladapter_check,3
 byte_helper zstdseq,TZSTDSEQ
 byte_helper xxhstripes,TXXHSTRIPES
+byte_helper b3compress,TB3COMPRESS
 byte_helper huffread,THUFFREAD
 byte_helper dirrecord,TDIRRECORD
 byte_helper searchdir,TSEARCHDIR

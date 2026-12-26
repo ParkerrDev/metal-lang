@@ -1,0 +1,4 @@
+  words md_natural:f32[128];
+  words md_column_floor:f32[128];
+  words md_width:f32[128];
+  buf md_fixed[128];

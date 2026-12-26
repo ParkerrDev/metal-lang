@@ -1,0 +1,10 @@
+# Rune's neutral list style. Adjacent vertical margins collapse to the
+# larger edge. An item's first paragraph contributes no outside margin.
+fn md_item_gap(first,previous,above) =
+  if first==1 { 0 } else { max(4,max(previous,above)) }
+
+fn md_item_bottom(paragraph_,first,below) =
+  if paragraph_==1 && first==1 { 0 } else { below }
+
+fn md_container_bottom(quote_,below) =
+  if quote_==1 { max(16,below) } else { max(12,below) }

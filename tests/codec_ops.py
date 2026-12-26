@@ -1,7 +1,7 @@
 """Exercise native entropy decoding and hashing independently of the search utility."""
 from pathlib import Path
 import random
-from struct import pack, pack_into
+from struct import pack, pack_into, unpack
 import subprocess
 import tempfile
 
@@ -91,7 +91,45 @@ def stripes():
         yield (initial, src, pack("<QQ", offset, n)), None
 
 
-def probe(work, arch, runner, buffers, call, report, cases):
+def compress(state, block):
+    # Scalar oracle. Permute the message after each round instead of
+    # using either backend's precomputed message indices.
+    iv = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A]
+    words = list(unpack("<11I", state[:44]))
+    v = words[:8] + iv + words[8:10] + [len(block), words[10]]
+    msg = unpack("<16I", block.ljust(64, bytes(1)))
+    mask = (1 << 32) - 1
+
+    def rotate(x, n):
+        return (x >> n) | ((x << (32-n)) & mask)
+
+    def mix(a, b, c, d, x, y):
+        for value, left, right in ((x, 16, 12), (y, 8, 7)):
+            v[a] = (v[a] + v[b] + value) & mask
+            v[d] = rotate(v[d] ^ v[a], left)
+            v[c] = (v[c] + v[d]) & mask
+            v[b] = rotate(v[b] ^ v[c], right)
+
+    for _ in range(7):
+        for i in range(4):
+            mix(i, i+4, i+8, i+12, msg[2*i], msg[2*i+1])
+        for i in range(4):
+            mix(i, 4+(i+1)%4, 8+(i+2)%4, 12+(i+3)%4, msg[8+2*i], msg[9+2*i])
+        msg = [msg[i] for i in (2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8)]
+    return pack("<8I", *(v[i] ^ v[i+8] for i in range(8))) + state[32:]
+
+
+def blocks():
+    rng = random.Random(0xB3)
+    for n in range(65):
+        for start in (0, 1, 15, 97-n):
+            state, src = rng.randbytes(48), rng.randbytes(97)
+            yield (state, src, pack("<qq", start, n)), compress(state, src[start:start+n])
+    for start, n in ((-1, 0), (0, -1), (0, 65), (34, 64), (98, 0), (2**63-1, 1), (1, 2**63-1)):
+        yield (state, src, pack("<qq", start, n)), None
+
+
+def probe(work, arch, runner, buffers, call, report, cases, unchanged=False):
     packets, expected = bytearray(), bytearray()
     for args, reply in cases:
         require([len(x) for x in args] == list(buffers.values()), call)
@@ -99,6 +137,8 @@ def probe(work, arch, runner, buffers, call, report, cases):
         expected.append(int(reply is None))
         if reply is not None:
             expected.extend(reply)
+        elif unchanged:
+            expected.extend(args[0])
     size = sum(buffers.values())
     declarations, load = "", ""
     start = 0
@@ -106,6 +146,7 @@ def probe(work, arch, runner, buffers, call, report, cases):
         declarations += f"buf {name}[{width}];\n"
         load += f"copybytes({name},0,data,{start},{width});\n"
         start += width
+    emit = report if unchanged else "if status==0 { " + report + " }"
     code = f"""task {{
       buf data[{size}];
       {declarations}
@@ -120,7 +161,7 @@ def probe(work, arch, runner, buffers, call, report, cases):
           {load}
           let status={call};
           byte(1,status);
-          if status==0 {{ {report} }}
+          {emit}
         }}
         return 0;
       }}
@@ -139,6 +180,8 @@ def probe(work, arch, runner, buffers, call, report, cases):
 
 def check(work, arch, runner):
     groups = [
+        (dict(h=48, s=97, p=16), "b3compress(h,s,bitcast_i64(load64(p,0)),bitcast_i64(load64(p,8)))",
+         "write(1,h,0,48);", list(blocks()), True),
         (dict(h=256, p=12352, s=16, lit=10), "zstdseq(h,p,s,lit)",
          "write(1,h,0,256);write(1,p,0,4);write(1,p,28,12);write(1,p,52,4);", list(sequences())),
         (dict(h=144, s=64, p=72), "huffread(h,s,p)", "write(1,h,0,144);", list(prefixes())),
@@ -148,6 +191,9 @@ def check(work, arch, runner):
     for group in groups:
         probe(work, arch, runner, *group)
     for stmt, error in (
+        ("return b3compress(x,x,0,32);", "E74"),
+        ("borrow var w=x {return b3compress(w,w,0,32);}", "E74"),
+        ("borrow w=x {return b3compress(w,y,0,32);}", "E97"),
         ("return zstdseq(x,x,y,y);", "E74"), ("return zstdseq(x,y,y,y);", "E74"),
         ("return zstdseq(x,y,z,x);", "E74"), ("return huffread(x,y,x);", "E74"),
         ("borrow var w=x {return xxhstripes(w,w,0,32);}", "E74"),
@@ -155,11 +201,11 @@ def check(work, arch, runner):
         ("borrow w=x {return xxhstripes(w,y,0,32);}", "E97"),
     ):
         build(work, arch, "task {buf x[32];buf y[32];buf z[32];proc main(){"+stmt+"}}",error)
-    for call in ("huffread(x,y,z)", "zstdseq(x,y,z,z)", "xxhstripes(x,y,0,z[0])"):
+    for call in ("b3compress(x,y,0,z[0])", "huffread(x,y,z)", "zstdseq(x,y,z,z)", "xxhstripes(x,y,0,z[0])"):
         exe = build(work, arch, "task {buf x[1];buf y[1];buf z[1];proc main(){return "+call+";}}")
         run = subprocess.run([*runner,exe],capture_output=True,timeout=10)
         require((run.returncode,run.stdout,run.stderr)==(1,b"",b""), (arch, call, run))
-    print(arch, sum(len(g[-1]) for g in groups), "cases on each backend, 7 static rejections and 3 short buffers")
+    print(arch, sum(len(g[3]) for g in groups), "cases on each backend, 10 static rejections and 4 short buffers")
 
 
 if __name__ == "__main__":

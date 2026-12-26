@@ -1,0 +1,11 @@
+  # A text node contributes one stop per link in logical source order.
+  # Ordinals are one-based. Zero hands traversal back to the parent.
+  proc md_link_step(count_,current_,direction_) {
+    if count_<=0 || current_<0 || current_>count_ { return 0; }
+    if direction_==1 && current_<count_ { return current_+1; }
+    if direction_==-1 {
+      if current_==0 { return count_; }
+      return current_-1;
+    }
+    return 0;
+  }

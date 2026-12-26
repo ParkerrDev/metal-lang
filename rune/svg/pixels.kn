@@ -1,0 +1,61 @@
+  # Straight RGBA to little endian premultiplied ARGB32.
+  proc svg_premultiply(n) {
+    if n < 0 || n > len(pixels) || n % 4 != 0 { return 1; }
+    var i = 0;
+    while i < n {
+      let a = pixels[i + 3];
+      let r = pixels[i];
+      pixels[i] = pixels[i + 2] * a / 255;
+      pixels[i + 1] = pixels[i + 1] * a / 255;
+      pixels[i + 2] = r * a / 255;
+      i = i + 4;
+    }
+    return 0;
+  }
+
+  # Unpair the Rune renderer's bilinear fetches for a CPU convolution.
+  # Input is a padded square A8 plane. Only the inner square is returned.
+  proc svg_blur(side, pad, sigma: f32) {
+    if side < 1 || side > 256 || pad < 1 || pad > 192 { return 0; }
+    let stride = side + pad * 2;
+    if stride * stride > len(pixels) || stride * side > len(svg_temp) { return 0; }
+    let count = gaussian(sigma);
+    if count == 0 { return 0; }
+    let radius = -i64(floor32(-sigma * f32(3)));
+    if pad < radius { return 0; }
+    # A tiny sigma can round the last pair to zero and omit it entirely.
+    svg_kernel[radius] = f32(0);
+    var j = 1;
+    while j < count {
+      let odd = 2 * j - 1;
+      let fraction = blur_offset[j] - f32(odd);
+      svg_kernel[odd] = blur_weight[j] * (f32(1) - fraction);
+      svg_kernel[odd + 1] = blur_weight[j] * fraction;
+      j = j + 1;
+    }
+    var i = 0;
+    while i < stride * side {
+      let p = i / side * stride + pad + i % side;
+      var total = f32(pixels[p]) * blur_weight[0];
+      var k = 1;
+      while k <= radius {
+        total = total + f32(pixels[p - k] + pixels[p + k]) * svg_kernel[k];
+        k = k + 1;
+      }
+      svg_temp[i] = total;
+      i = i + 1;
+    }
+    i = 0;
+    while i < side * side {
+      let p = pad * side + i;
+      var total = svg_temp[p] * blur_weight[0];
+      var k = 1;
+      while k <= radius {
+        total = total + (svg_temp[p - k * side] + svg_temp[p + k * side]) * svg_kernel[k];
+        k = k + 1;
+      }
+      pixels[i] = i64(floor32(total + f32(1) / f32(2)));
+      i = i + 1;
+    }
+    return i;
+  }

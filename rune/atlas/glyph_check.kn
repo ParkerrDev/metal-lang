@@ -1,0 +1,40 @@
+task {
+  buf px_glyphs[50331648];
+  include "rune/atlas/glyph_bank.kn"
+
+  proc main() {
+    var size_=0;
+    var done_=0;
+    while done_==0 && size_<len(px_glyphs) {
+      let n_=read(0,px_glyphs,size_,len(px_glyphs)-size_);
+      if n_==0 { done_=1; }
+      size_=size_+n_;
+    }
+    if glyph_check(size_)!=1 { return 1; }
+    let count_=load32(px_glyphs,4);
+    let start_=8+count_*4;
+    var page_=0;
+    while page_<64 {
+      let base_=start_+page_*(count_+1)*12;
+      if px_glyph(page_,0)!=base_ || px_glyph(page_,1114112)!=base_ { return 2; }
+      var i_=0;
+      while i_<count_ {
+        let code_=load32(px_glyphs,8+i_*4);
+        if px_glyph(page_,code_)!=base_+12*(i_+1) { return 3; }
+        i_=i_+1;
+      }
+      page_=page_+1;
+    }
+    if glyph_check(start_)!=0 { return 4; }
+    let offset_=load32(px_glyphs,start_);
+    store32(px_glyphs,start_,start_);
+    if glyph_check(size_)!=0 { return 5; }
+    store32(px_glyphs,start_,size_+1);
+    if glyph_check(size_)!=0 { return 6; }
+    store32(px_glyphs,start_,offset_);
+    if count_<2 { return 7; }
+    store32(px_glyphs,12,load32(px_glyphs,8));
+    if glyph_check(size_)!=0 { return 8; }
+    return 0;
+  }
+}

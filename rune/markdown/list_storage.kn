@@ -1,0 +1,18 @@
+  buf md_items: MarkdownItem[32768];
+  # Preserve the 32-byte row layout. Block 7 stores its fence opener.
+  # A projected quote (block 10) stores its original exclusive end.
+  words md_item_opener[32768];
+  var md_count;
+  var md_list_limit;
+  var md_marker;
+  var md_number;
+  var md_body;
+  var md_padding;
+  var md_literal_start;
+  var md_input_end;
+  var md_scanned_columns;
+  var md_literal_spaces;
+  buf md_tab_width[65536];
+  var md_tab_begin;
+  var md_tab_end;
+  var md_floor;

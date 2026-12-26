@@ -1,0 +1,14 @@
+  # Caller supplies the byte buffer svg_data.
+  var sv_pos;
+  var sv_end;
+  var sv_cmd;
+  var sv_rel;
+  var sv_curve;
+  var sv_x:f32;
+  var sv_y:f32;
+  var sv_first_x:f32;
+  var sv_first_y:f32;
+  var sv_cx:f32;
+  var sv_cy:f32;
+  var sv_number:f32;
+  words svg_args:f32[7];

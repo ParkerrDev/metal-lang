@@ -18,7 +18,7 @@ json_count: .quad 0
 json_size: .quad 0
 json_layouts: .skip JS_LAYOUTS*8
 json_starts: .skip JS_LAYOUTS*8
-json_buf: .skip JS_LIMIT
+json_buf: .skip JS_LIMIT+4
 .section .rodata
 json_present: .asciz "v_present"
 json_start: .asciz "v_start"
@@ -26,25 +26,27 @@ json_length: .asciz "v_length"
 json_kind_name: .asciz "v_kind"
 .text
 
-# r12 is the token. AArch64 has no copy of the routines yet.
+# r12 is the token. Emit the record table once per task.
 t_json_init:
-    cmp qword ptr [arm_target],0
-    jne json_target
     cmp qword ptr [stream_mode],0
     jne stream_policy
     mov qword ptr [t_json_layout],0
     mov qword ptr [t_json_text],-1
     cmp qword ptr [t_json],0
     jne 1f
-    emit 0xe9
+    dual JMP,0xe9
     call t_hole
     push rax
     mov rax,[code_end]
     mov [t_json],rax
+    cmp qword ptr [arm_target],0
+    jne 2f
     mov esi,offset json_code_begin
     mov ecx,json_code_end-json_code_begin
     call append_code
-    pop rdi
+    jmp 3f
+2:  arm TJSON_RECORD
+3:  pop rdi
     call patch
 1:  ret
 
@@ -271,15 +273,23 @@ t_json_call:
     call t_clobber
     mov rdi,[t_json_layout]
     call json_schema
-    emit 0xe9
+    dual JMP,0xe9
     call t_hole
     push rax
     mov rbx,[code_end]
     mov esi,offset json_buf
     mov rcx,[json_size]
-    call append_code
+    cmp qword ptr [arm_target],0
+    je 3f
+    # Pad names to the next instruction boundary, independent of old schemas.
+    mov dword ptr [rsi+rcx],0
+    add ecx,3
+    and ecx,-4
+3:  call append_code
     pop rdi
     call patch
+    cmp qword ptr [arm_target],0
+    jne .Ljson_arm_call
     emit 0x48,0x89,0xe7             # mov rdi,rsp
     emit 0x48,0x8d,0x35             # lea rsi,[rip+schema]
     mov rax,rbx
@@ -296,14 +306,27 @@ t_json_call:
     emit 0x48,0x83,0xc4,80          # add rsp,80
     jmp 2f
 1:  emit 0x48,0x83,0xc4,64          # add rsp,64
+    jmp 2f
+.Ljson_arm_call:
+    # ADR x1, schema. Both addresses are aligned and at most 64 KiB apart.
+    mov rax,rbx
+    sub rax,[code_end]
+    shl eax,3
+    and eax,0x00ffffe0
+    or eax,0x10000001
+    call imm32
+    mov ecx,r12d
+    sub ecx,49
+    mov rdx,[t_json]
+    mov eax,[rdx+rcx*4]
+    add rax,rdx
+    call t_direct_call
 2:  add qword ptr [stack_budget],JS_STACK
     cmp qword ptr [stack_budget],1048576
     ja large
     pop rbx
     ret
 
-json_target:
-    error "E09 JSON record layouts require x86-64, use the words form on aarch64"
 json_record:
     error "E74 expected a JSON record buffer or signed words"
 json_overlap:

@@ -1,0 +1,12 @@
+  # Each suspended quote owns at least one row in md_items.
+  words md_walk_row[32768];
+  words md_walk_pos[32768];
+  words md_walk_base[32768];
+  words md_walk_index[32768];
+  var md_walk_level;
+  var md_walk_start;
+  var md_walk_stop;
+  var md_walk_saved;
+  buf md_walk_text[65536];
+  buf md_walk_tabs[65536];
+  buf md_walk_origins[262144];

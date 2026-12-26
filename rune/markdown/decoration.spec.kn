@@ -1,0 +1,9 @@
+spec(bold,italic,strike) =
+  (bold <= 0 && italic <= 0 && strike <= 0 && out == 0) ||
+  (bold >  0 && italic <= 0 && strike <= 0 && out == 1) ||
+  (bold <= 0 && italic >  0 && strike <= 0 && out == 2) ||
+  (bold >  0 && italic >  0 && strike <= 0 && out == 3) ||
+  (bold <= 0 && italic <= 0 && strike >  0 && out == 8) ||
+  (bold >  0 && italic <= 0 && strike >  0 && out == 9) ||
+  (bold <= 0 && italic >  0 && strike >  0 && out == 10) ||
+  (bold >  0 && italic >  0 && strike >  0 && out == 11)

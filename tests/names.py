@@ -30,7 +30,8 @@ def tokens():
     keywords = {word: i for i, word in enumerate(CORE, 259)}
     probes = {"a", "_", "Z", "A0", "_9", "a"*1024, "task", "borrow"}
     extended = {"diskmeta": 407, "childdisk": 408, "claimpair": 409, "findrun": 410,
-                "zstdseq": 411, "xxhstripes": 412, "huffread": 413, "dirrecord": 414, "searchdir": 415, "findpair": 416}
+                "zstdseq": 411, "xxhstripes": 412, "huffread": 413, "dirrecord": 414, "searchdir": 415, "findpair": 416,
+                "b3compress": 428}
     extended["wordspans"] = 429
     extended["crcbytes"] = 430
     probes.update(("xstdseq", "ystdseq", "yxhstripes"))

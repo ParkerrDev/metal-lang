@@ -25,6 +25,7 @@ value:
     mov [rcx],rax
     mov [rcx+SORT],rdx
     mov qword ptr [rcx+KNOWN],0
+    mov qword ptr [rcx+LO],0       # no certified predicate span
     lea rax,[rcx+V_SIZE]
     mov [heap],rax
     mov rax,rcx
@@ -147,6 +148,7 @@ expr:
 1:  mov edi,1
 parse_prec:
     save
+    mov rbx,[code_end]
     xor r12d,r12d
 .Lbegin_prec:
     inc qword ptr [depth]
@@ -181,6 +183,7 @@ parse_prec:
     call next
     cmp dword ptr [r13+4],2
     jbe .Lshort
+    push [code_end]
     call push_result
     mov edi,[r13+4]
     inc edi
@@ -194,7 +197,17 @@ parse_prec:
     je 3f
     test rax,rax
     jnz need_int
-3:  web binary
+3:  pop rdi
+    cmp dword ptr [r13],47
+    je .Ltry_power
+    cmp dword ptr [r13],37
+    jne .Lbinary
+.Ltry_power:
+    call pure_power_div
+    test eax,eax
+    jnz .Lcombine
+.Lbinary:
+    web binary
     dual SWAP,0x48,0x89,0xc1,0x58
     cmp qword ptr [arm_target],0
     je 4f
@@ -259,6 +272,11 @@ parse_prec:
     call patch
     mov rax,rdi
     web short_end
+    test r15,r15
+    jnz 1f
+    call fold_predicate
+    jmp .Lcombine
+1:  call fold_interval
 .Lcombine:
     mov r8,[r13+8]
     mov r9,[r12]
@@ -268,6 +286,14 @@ parse_prec:
     ja 1f
     call boolean
     call compare_ranges
+    # Only fold_predicate returns -1 in r15. For an unknown Boolean
+    # the two unused interval words can describe its entire native span.
+    cmp r15,-1
+    jne 3f
+    mov [rax+LO],rbx
+    mov rcx,[code_end]
+    mov [rax+HI],rcx
+3:
     cmp dword ptr [r13+4],4
     jne 2f
     mov rcx,[tok]
@@ -313,9 +339,372 @@ parse_prec:
     jmp .Lguard_rhs
 .Lchain_prec:
     save
+    xor ebx,ebx                  # no independent left operand
     mov r12,r15
     mov edi,4
     jmp .Lbegin_prec
+
+# Under --opt, lower a complete literal <[=] slot <[=] literal chain
+# to unsigned(slot - low) <= high - low. The subtraction wraps internally.
+# Only the slot is read. No call, checked operation or outer jump is moved.
+fold_interval:
+    test rbx,rbx
+    jz .Lkeep_interval
+    cmp qword ptr [t_opt],0
+    je .Lkeep_interval
+    mov rax,[arm_target]
+    or rax,[wasm_target]
+    or rax,[ghost]
+    or rax,[raw_fn]
+    jnz .Lkeep_interval
+    lea rax,[rbx+94]
+    cmp rax,[code_end]
+    je .Lordered_pair
+    lea rax,[rbx+61]
+    cmp rax,[code_end]
+    jne .Lkeep_interval
+
+    # Match both signed imm32 loads, the frame load and both comparisons.
+    cmp word ptr [rbx],0xc748
+    jne .Lkeep_interval
+    cmp byte ptr [rbx+2],0xc0
+    jne .Lkeep_interval
+    cmp dword ptr [rbx+7],0x858b4850
+    jne .Lkeep_interval
+    cmp dword ptr [rbx+40],0xc0c74850
+    jne .Lkeep_interval
+    mov rax,0x0fc8394858c18948
+    cmp [rbx+15],rax
+    jne .Lkeep_interval
+    cmp [rbx+48],rax
+    jne .Lkeep_interval
+    cmp dword ptr [rbx+24],0xc0b60fc0
+    jne .Lkeep_interval
+    cmp dword ptr [rbx+57],0xc0b60fc0
+    jne .Lkeep_interval
+    # TEST, JZ +24 and the middle operand reload.
+    mov rax,0x000018840fc08548
+    cmp [rbx+28],rax
+    jne .Lkeep_interval
+    cmp dword ptr [rbx+36],0xc8894800
+    jne .Lkeep_interval
+
+    movsxd r8,dword ptr [rbx+3]
+    movsxd r9,dword ptr [rbx+44]
+    cmp byte ptr [rbx+23],0x9e
+    je 1f
+    cmp byte ptr [rbx+23],0x9c
+    jne .Lkeep_interval
+    inc r8
+1:  cmp byte ptr [rbx+56],0x9e
+    je 2f
+    cmp byte ptr [rbx+56],0x9c
+    jne .Lkeep_interval
+    dec r9
+2:  sub r9,r8
+    cmp r9,0x7fffffff             # reject empty and wide intervals
+    ja .Lkeep_interval
+
+    mov eax,[rbx+11]
+    mov rdi,rbx
+    mov word ptr [rdi],0x8b48
+    mov byte ptr [rdi+2],0x85
+    mov [rdi+3],eax
+    add rdi,7
+    test r8,r8
+    jz 3f
+    mov word ptr [rdi],0x2d48     # SUB rax, low
+    mov [rdi+2],r8d
+    add rdi,6
+3:  mov word ptr [rdi],0x3d48     # CMP rax, width
+    mov [rdi+2],r9d
+    mov dword ptr [rdi+6],0x0fc0960f
+    mov word ptr [rdi+10],0xc0b6  # SETBE al, MOVZX eax, al
+    add rdi,12
+    mov [code_end],rdi
+.Lkeep_interval:
+    ret
+
+# For 0 <= x <= y <= limit both loads are pure frame reads. An
+# unsigned upper bound on y excludes negative y and therefore negative x.
+# Match every byte except the two displacements and the positive bound.
+.Lordered_pair:
+    mov rdi,rbx
+    mov esi,offset .Lchain_pattern
+    mov ecx,11
+    repe cmpsb
+    jne .Lkeep_interval
+    add rdi,4
+    mov ecx,29
+    repe cmpsb
+    jne .Lkeep_interval
+    add rdi,4
+    mov ecx,29
+    repe cmpsb
+    jne .Lkeep_interval
+    add rdi,4
+    mov ecx,13
+    repe cmpsb
+    jne .Lkeep_interval
+    mov r8d,[rbx+77]
+    test r8d,r8d
+    js .Lkeep_interval
+    mov r9d,[rbx+11]
+    mov r10d,[rbx+44]
+    mov [code_end],rbx
+    emit 0x48,0x8b,0x85
+    mov eax,r10d
+    call imm32
+    emit 0x48,0x3b,0x85
+    mov eax,r9d
+    call imm32
+    emit 0x0f,0x93,0xc1,0x48,0x3d
+    mov eax,r8d
+    call imm32
+    emit 0x0f,0x96,0xc0,0x20,0xc8,0x0f,0xb6,0xc0
+    ret
+
+.pushsection .rodata
+.Lchain_pattern:
+    mov rax,0
+    push rax
+    .byte 0x48,0x8b,0x85
+    .irp distance,57,24,0
+        mov rcx,rax
+        pop rax
+        cmp rax,rcx
+        setle al
+        movzx eax,al
+        .if \distance
+            test rax,rax
+            .byte 0x0f,0x84
+            .long \distance
+            mov rax,rcx
+            push rax
+            .if \distance == 57
+                .byte 0x48,0x8b,0x85
+            .else
+                .byte 0x48,0xc7,0xc0
+            .endif
+        .endif
+    .endr
+.popsection
+
+# A compound predicate can be moved only if this exact operand consists
+# entirely of frame comparisons and their merges. Calls, branches and
+# checked arithmetic never acquire a span. A safe suffix is insufficient.
+fold_predicate:
+    cmp qword ptr [t_opt],0
+    je .Lkeep_predicate
+    mov rax,[arm_target]
+    or rax,[wasm_target]
+    or rax,[ghost]
+    or rax,[raw_fn]
+    jnz .Lkeep_predicate
+    lea rsi,[rdi+4]
+    mov rcx,[code_end]
+    sub rcx,rsi
+    call .Lframe_test
+    test eax,eax
+    jnz .Lmerge_tests
+    cmp qword ptr [r14+KNOWN],0
+    jne .Lkeep_predicate
+    cmp [r14+LO],rsi
+    jne .Lkeep_predicate
+    mov rcx,[code_end]
+    cmp [r14+HI],rcx
+    jne .Lkeep_predicate
+
+.Lmerge_tests:
+    # Preserve the right operand's start and its single-test encoding.
+    sub rdi,5
+    push rsi
+    push rax
+    test rbx,rbx
+    jz .Lrestore_right
+    mov rsi,rbx
+    mov rcx,rdi
+    sub rcx,rsi
+    call .Lframe_test
+    test eax,eax
+    jz .Lleft_group
+    # Two complete tests of one frame slot can encode one interval.
+    # Keep the normal two-test form outside the compact signed limits.
+    cmp qword ptr [rsp],0
+    je .Lemit_left
+    mov rsi,[rsp+8]
+    cmp r8d,[rsi+3]
+    jne .Lemit_left
+    movsx edx,r8b
+    cmp edx,r8d
+    jne .Lemit_left
+    movsx edx,r9b
+    cmp edx,r9d
+    jne .Lemit_left
+    cmp dword ptr [r13],K_AND
+    je .Linside_bounds
+    cmp al,0x9c                    # x < low || x > high
+    jne .Lemit_left
+    cmp byte ptr [rsp],0x9f
+    jne .Lemit_left
+    mov dl,0x97                    # seta
+    jmp .Lcompact_bounds
+.Linside_bounds:
+    cmp al,0x9d                    # x >= low && x <= high
+    jne .Lemit_left
+    cmp byte ptr [rsp],0x9e
+    jne .Lemit_left
+    mov dl,0x96                    # setbe
+.Lcompact_bounds:
+    movsxd rcx,dword ptr [rsi+11]
+    movsxd r10,r9d
+    sub rcx,r10
+    cmp rcx,127
+    ja .Lemit_left
+    mov dword ptr [rbx],0x00458b48  # mov rax,[rbp+disp8]
+    mov [rbx+3],r8b
+    mov dword ptr [rbx+4],0x00e88348 # sub rax,low (wrap)
+    mov [rbx+7],r9b
+    mov dword ptr [rbx+8],0x00f88348 # cmp rax,width
+    mov [rbx+11],cl
+    mov dword ptr [rbx+12],0x0fc0000f
+    mov [rbx+13],dl
+    mov word ptr [rbx+16],0xc0b6
+    lea rdi,[rbx+18]
+    mov [code_end],rdi
+    add rsp,16
+    mov r15,-1
+    ret
+.Lemit_left:
+    mov rdi,rbx
+    call .Lemit_test
+    mov dword ptr [rdi-1],0xc0b60fc0  # setcc al, movzx eax,al
+    add rdi,3
+    jmp .Lcertify_merge
+.Lleft_group:
+    cmp qword ptr [r12+KNOWN],0
+    jne .Lrestore_right
+    cmp [r12+LO],rbx
+    jne .Lrestore_right
+    cmp [r12+HI],rdi
+    jne .Lrestore_right
+.Lcertify_merge:
+    mov r15,-1
+.Lrestore_right:
+    pop rax
+    pop rsi
+    mov rcx,[code_end]
+    sub rcx,rsi
+    test eax,eax
+    jz .Lmerge_group
+    call .Lframe_test
+    call .Lemit_test
+    jmp .Lmerge_result
+.Lmerge_group:
+    # A certified two-test interval is the only 18-byte merged form.
+    # Use rcx directly for its shifted value, preserving the result in al.
+    cmp rcx,18
+    jne .Lsave_group
+    mov rax,[rsi]
+    mov rdx,[rsi+8]
+    mov [rdi],rax
+    mov [rdi+8],rdx
+    mov byte ptr [rdi+2],0x4d
+    mov byte ptr [rdi+6],0xe9
+    mov byte ptr [rdi+10],0xf9
+    mov byte ptr [rdi+14],0xc1
+    add rdi,15
+    jmp .Lmerge_result
+.Lsave_group:
+    # Save the left Boolean across the nested comparisons. Frame loads
+    # use rbp. The forward copy replaces nine guard bytes with four bytes.
+    add qword ptr [stack_budget],8
+    mov byte ptr [rdi],0x50          # push rax
+    inc rdi
+    rep movsb
+    mov byte ptr [rdi],0x59          # pop rcx
+    inc rdi
+.Lmerge_result:
+    mov word ptr [rdi],0xc820        # and al,cl
+    cmp dword ptr [r13],K_AND
+    je 1f
+    mov byte ptr [rdi],0x08          # or al,cl
+1:  add rdi,2
+    mov [code_end],rdi
+.Lkeep_predicate:
+    ret
+
+# CMP qword [rbp+disp],imm followed by SETcc cl. The longest encoding
+# takes 14 bytes, less than either of the 19 and 28 byte input forms.
+.Lemit_test:
+    mov word ptr [rdi],0x8148
+    mov byte ptr [rdi+2],0xbd
+    mov [rdi+3],r8d
+    lea rsi,[rdi+7]
+    movsx edx,r8b
+    cmp edx,r8d
+    jne 1f
+    mov byte ptr [rdi+2],0x7d        # signed disp8
+    sub rsi,3
+1:  mov [rsi],r9d
+    add rsi,4
+    movsx edx,r9b
+    cmp edx,r9d
+    jne 2f
+    mov byte ptr [rdi+1],0x83        # signed imm8
+    sub rsi,3
+2:  mov rdi,rsi
+    mov byte ptr [rdi],0x0f
+    mov [rdi+1],al
+    mov byte ptr [rdi+2],0xc1
+    add rdi,3
+    ret
+
+# Recognize a complete slot comparison with a signed imm32, or the
+# zero-based unsigned interval emitted above. No prefix matching.
+.Lframe_test:
+    xor eax,eax
+    cmp rcx,19
+    je .Lunsigned_test
+    cmp rcx,28
+    jne .Lnot_frame
+    cmp dword ptr [rsi+7],0xc0c74850
+    jne .Lnot_frame
+    mov rdx,0x0fc8394858c18948
+    cmp [rsi+15],rdx
+    jne .Lnot_frame
+    cmp dword ptr [rsi+24],0xc0b60fc0
+    jne .Lnot_frame
+    movzx edx,byte ptr [rsi+23]
+    cmp edx,0x94
+    jb .Lnot_frame
+    cmp edx,0x95
+    jbe .Lsigned_test
+    cmp edx,0x9c
+    jb .Lnot_frame
+    cmp edx,0x9f
+    ja .Lnot_frame
+.Lsigned_test:
+    mov r9d,[rsi+11]
+    jmp .Lframe_load
+.Lunsigned_test:
+    cmp word ptr [rsi+7],0x3d48
+    jne .Lnot_frame
+    cmp dword ptr [rsi+13],0x0fc0960f
+    jne .Lnot_frame
+    cmp word ptr [rsi+17],0xc0b6
+    jne .Lnot_frame
+    mov edx,0x96
+    mov r9d,[rsi+9]
+.Lframe_load:
+    cmp word ptr [rsi],0x8b48
+    jne .Lnot_frame
+    cmp byte ptr [rsi+2],0x85
+    jne .Lnot_frame
+    mov r8d,[rsi+3]
+    mov eax,edx
+.Lnot_frame:
+    ret
 
 # For a strict comparison the largest left endpoint must be smaller
 # than the smallest right endpoint. Reverse operands for greater-than.

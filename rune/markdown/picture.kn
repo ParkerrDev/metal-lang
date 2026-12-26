@@ -1,0 +1,53 @@
+  # Use the resolved width, including any centered block override.
+  proc md_picture_height(width_:f32,w_,h_):f32 {
+    if w_<=0 || h_<=0 || width_<=f32(0) { return f32(0); }
+    return width_*f32(h_)/f32(w_);
+  }
+
+  # The renderer owns the source map. An unresolved address falls
+  # through to the same alt or glyph policy as a failed decode.
+  proc md_picture_find(s_,e_) {
+    let size_=e_-s_;
+    if size_<=0 || size_>4096 { return 0; }
+    var i_=1;
+    while i_<=picture_limit {
+      if picture_size[i_]==size_ && cmpbytes(picture_sources,(i_-1)*4096,md_urls,s_,size_)==0 { return i_; }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # A caller key lives on the picture. Its block keeps the document key.
+  proc md_picture_nodes(key_size_) {
+    if key_size_>0 { return 2; }
+    return 1;
+  }
+
+  # A new target starts its own delay. Moving within it keeps the clock.
+  proc md_picture_wait(previous_,target_,wait_,elapsed_) {
+    if target_==0 || target_!=previous_ { return 0; }
+    if elapsed_>=500000-wait_ { return 500000; }
+    return wait_+elapsed_;
+  }
+
+  # A focusable image frame receives Space or a matching release.
+  # Enter belongs to links. A release outside retains pointer focus.
+  proc md_picture_activate(mode_,focus_,pressed_,hit_) {
+    if focus_<=0 { return 0; }
+    if mode_==5 || (mode_==2 && pressed_==focus_ && hit_==focus_) { return 1; }
+    return 0;
+  }
+
+  # Straight RGBA to little-endian premultiplied ARGB32.
+  proc md_picture_pixels(size_) {
+    var p_=0;
+    while p_<size_ {
+      let a_=out[p_+3];
+      let r_=out[p_];
+      out[p_]=(out[p_+2]*a_+127)/255;
+      out[p_+1]=(out[p_+1]*a_+127)/255;
+      out[p_+2]=(r_*a_+127)/255;
+      p_=p_+4;
+    }
+    return 0;
+  }

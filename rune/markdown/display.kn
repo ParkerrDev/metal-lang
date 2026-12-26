@@ -1,0 +1,15 @@
+  # Both the paragraph and inline passes stop at the first unescaped pair.
+  proc md_display_end(p,e) {
+    if e-p < 5 || ar[p] != 36 || ar[p+1] != 36 || ar[p+2] == 36 { return 0; }
+    var q = p+2;
+    while q+1 < e {
+      if ar[q] == 10 || ar[q] == 13 { return 0; }
+      if ar[q] == 36 && ar[q+1] == 36 { return q+2; }
+      if ar[q] == 92 {
+        if ar[q+1] == 10 || ar[q+1] == 13 { return 0; }
+        q = q+1;
+      }
+      q = q+1;
+    }
+    return 0;
+  }

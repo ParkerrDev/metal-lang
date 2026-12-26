@@ -1,0 +1,21 @@
+task {
+  words ends[3];
+  buf data[64];
+  proc main() {
+    ends[2]=67;
+    try let made=pipefds(ends) else { return 3; }
+    if made!=0 || ends[2]!=67 || ends[0]==ends[1] { return 4; }
+    try let before=waitfds(ends,1,0,0) else { return 5; }
+    if before!=0 { return 6; }
+    try write(ends[1],data,0,put(data,0,"sample")) else { return 7; }
+    try close(ends[1]) else { return 8; }
+    try let ready=waitfds(ends,1,0,10) else { return 9; }
+    if ready!=1 { return 10; }
+    try let n=read(ends[0],data,0,64) else { return 11; }
+    if !is(data,n,"sample") { return 12; }
+    try let tail=read(ends[0],data,0,64) else { return 13; }
+    if tail!=0 { return 14; }
+    try close(ends[0]) else { return 15; }
+    return 0;
+  }
+}

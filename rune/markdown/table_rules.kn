@@ -1,0 +1,8 @@
+  # A full-width, widest-first cell can sit inside a larger column.
+  # Undo the leading portion of the gap before locating the half-point
+  # rule. Inputs are physical cell bounds and logical alignment (0..2).
+  proc md_rule_left(x:f32, width_:f32, extra_:f32, align_, rtl_):f32 {
+    let inset_ = extra_*f32(align_)/f32(2);
+    if rtl_ == 1 { return x+width_+inset_-f32(1)/f32(2); }
+    return x-inset_;
+  }

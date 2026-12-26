@@ -68,7 +68,7 @@
     }
     let cached = field(19) == f32(1);
     let mode = field(19);
-    if !cached && mode != f32(0) && mode != f32(3) && mode != f32(5) {
+    if !cached && stop_layer() == 0 && mode != f32(0) && mode != f32(3) && mode != f32(5) {
       return 1;
     }
     if native_turn != 0 && mode == f32(0) && field(12) != f32(0) {
@@ -109,7 +109,7 @@
     ylo[layer_depth] = imax(ylo[parent], i64(floor32(field(25))));
     xhi[layer_depth] = imin(xhi[parent], -i64(floor32(-field(26))));
     yhi[layer_depth] = imin(yhi[parent], -i64(floor32(-field(27))));
-    if field(18) == f32(0) && layer_mode() == 0 && additive[plane[parent]] == 0 && field(11) == f32(1)
+    if stop_layer() == 0 && field(18) == f32(0) && layer_mode() == 0 && additive[plane[parent]] == 0 && field(11) == f32(1)
       && field(16) == f32(0) && clip_rounded == 0 && field(7) == f32(0) && scissor() == 1 {
       plane[layer_depth] = plane[parent];
       return 0;

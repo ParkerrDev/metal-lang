@@ -1,0 +1,171 @@
+  proc sx_expect(i, size_) {
+    if sx_tag(i, size_) == 0 { fail("unsupported SVG element"); }
+    sx_visited[i] = 1;
+    return 0;
+  }
+
+  proc sx_check(k, size_) {
+    if sx_value(k, size_) == 0 { fail("unsupported SVG attribute value"); }
+    return 0;
+  }
+
+  proc sx_leaf(i) {
+    if sx_after[i] != i + 1 { fail("unexpected SVG child"); }
+    return 0;
+  }
+
+  proc sx_gradient(i, header_) {
+    sx_expect(i, put(sx_key, 0, "linearGradient"));
+    let units = sx_attr(i, put(sx_key, 0, "gradientUnits"));
+    sx_check(units, put(sx_key, 0, "userSpaceOnUse"));
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "x1"))));
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "y1"))));
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "x2"))));
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "y2"))));
+    let stops = sx_after[i] - i - 1;
+    if stops < 2 { fail("missing gradient stops"); }
+    store32(svg_ops, header_ + 8, stops);
+    var j = i + 1;
+    var previous = f64(0);
+    while j < sx_after[i] {
+      sx_expect(j, put(sx_key, 0, "stop"));
+      sx_leaf(j);
+      let offset_ = sx_scalar(sx_attr(j, put(sx_key, 0, "offset")));
+      if offset_ < previous || offset_ > f64(1) { fail("invalid gradient offset"); }
+      sx_push(offset_);
+      store32(svg_ops, svg_used, sx_color(sx_attr(j, put(sx_key, 0, "stop-color"))));
+      svg_used = svg_used + 4;
+      previous = offset_;
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  proc sx_bounds(i) {
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "x"))));
+    sx_push(sx_scalar(sx_attr(i, put(sx_key, 0, "y"))));
+    let w = sx_scalar(sx_attr(i, put(sx_key, 0, "width")));
+    let h = sx_scalar(sx_attr(i, put(sx_key, 0, "height")));
+    if w <= f64(0) || h <= f64(0) { fail("invalid SVG bounds"); }
+    sx_push(w);
+    return sx_push(h);
+  }
+
+  proc sx_filter(i) {
+    sx_expect(i, put(sx_key, 0, "filter"));
+    let units = sx_attr(i, put(sx_key, 0, "filterUnits"));
+    sx_check(units, put(sx_key, 0, "userSpaceOnUse"));
+    let space_ = sx_attr(i, put(sx_key, 0, "color-interpolation-filters"));
+    sx_check(space_, put(sx_key, 0, "sRGB"));
+    sx_bounds(i);
+    if sx_after[i] != i + 4 { fail("unsupported SVG filter"); }
+    sx_expect(i + 1, put(sx_key, 0, "feFlood"));
+    sx_expect(i + 2, put(sx_key, 0, "feBlend"));
+    sx_expect(i + 3, put(sx_key, 0, "feGaussianBlur"));
+    sx_leaf(i + 1);
+    sx_leaf(i + 2);
+    sx_leaf(i + 3);
+    if sx_scalar(sx_attr(i + 1, put(sx_key, 0, "flood-opacity"))) != f64(0) { fail("expected transparent flood"); }
+    let source_ = sx_attr(i + 2, put(sx_key, 0, "in"));
+    sx_check(source_, put(sx_key, 0, "SourceGraphic"));
+    let a = sx_attr(i + 1, put(sx_key, 0, "result"));
+    let b = sx_attr(i + 2, put(sx_key, 0, "in2"));
+    let n = sx_hi[a] - sx_lo[a];
+    if n == 0 || n != sx_hi[b] - sx_lo[b] || sx_same(sx_lo[a], sx_lo[b], n) == 0 { fail("invalid blend input"); }
+    if sx_attr(i + 2, put(sx_key, 0, "result")) == 0 || sx_attr(i + 3, put(sx_key, 0, "result")) == 0 {
+      fail("missing filter result");
+    }
+    let sigma = sx_scalar(sx_attr(i + 3, put(sx_key, 0, "stdDeviation")));
+    if sigma <= f64(0) || sigma > f64(64) { fail("invalid filter sigma"); }
+    return sx_push(sigma);
+  }
+
+  # Kind 0 solid, 1 gradient, 2 mask, 3 filtered solid.
+  proc sx_layer(i, kind_, effect) {
+    sx_expect(i, put(sx_key, 0, "path"));
+    sx_leaf(i);
+    let header_ = svg_used;
+    svg_used = svg_used + 16;
+    var mode = kind_;
+    let rule = sx_attr(i, put(sx_key, 0, "fill-rule"));
+    var even = 0;
+    if rule != 0 && sx_value(rule, put(sx_key, 0, "nonzero")) == 0 {
+      sx_check(rule, put(sx_key, 0, "evenodd"));
+      even = 1;
+    }
+    let fill_ = sx_attr(i, put(sx_key, 0, "fill"));
+    if mode == 0 && fill_ != 0 && sx_hi[fill_] > sx_lo[fill_] && svg_data[sx_lo[fill_]] == 117 {
+      mode = 1;
+      sx_gradient(sx_resolve(fill_), header_);
+    } else {
+      let ink = sx_color(fill_);
+      store32(svg_ops, header_ + 8, ink);
+      if mode == 2 {
+        if ink != 16777215 { fail("expected white SVG mask"); }
+        sx_bounds(effect);
+      }
+      if mode == 3 { sx_filter(effect); }
+    }
+    let d = sx_attr(i, put(sx_key, 0, "d"));
+    let a = svg_used;
+    if d == 0 || svg_draw(sx_lo[d], sx_hi[d]) != 0 || a == svg_used { fail("invalid SVG path"); }
+    store32(svg_ops, header_, mode);
+    store32(svg_ops, header_ + 4, even);
+    store32(svg_ops, header_ + 12, svg_used - a);
+    return 0;
+  }
+
+  proc sx_group(i) {
+    let mask_ = sx_resolve(sx_attr(i, put(sx_key, 0, "mask")));
+    sx_expect(mask_, put(sx_key, 0, "mask"));
+    let units = sx_attr(mask_, put(sx_key, 0, "maskUnits"));
+    sx_check(units, put(sx_key, 0, "userSpaceOnUse"));
+    if sx_after[mask_] != mask_ + 2 || sx_after[i] == i + 1 { fail("invalid masked group"); }
+    sx_layer(mask_ + 1, 2, mask_);
+    var j = i + 1;
+    while j < sx_after[i] {
+      sx_expect(j, put(sx_key, 0, "g"));
+      if sx_after[j] != j + 2 { fail("expected one path in filtered group"); }
+      let effect = sx_resolve(sx_attr(j, put(sx_key, 0, "filter")));
+      sx_layer(j + 1, 3, effect);
+      j = sx_after[j];
+    }
+    return 0;
+  }
+
+  proc svg_document(n) {
+    if n <= 0 || n > len(svg_data) { fail("invalid SVG document size"); }
+    sx_index(n);
+    sx_expect(0, put(sx_key, 0, "svg"));
+    let ns = sx_attr(0, put(sx_key, 0, "xmlns"));
+    if ns != 0 { sx_check(ns, put(sx_key, 0, "http://www.w3.org/2000/svg")); }
+    let w = sx_attr(0, put(sx_key, 0, "width"));
+    let h = sx_attr(0, put(sx_key, 0, "height"));
+    if (w != 0 && sx_scalar(w) <= f64(0)) || (h != 0 && sx_scalar(h) <= f64(0)) { fail("invalid SVG size"); }
+    svg_used = 0;
+    sx_view(sx_attr(0, put(sx_key, 0, "viewBox")));
+    var i = 1;
+    while i < sx_nodes {
+      sx_visited[i] = 1;
+      if sx_tag(i, put(sx_key, 0, "title")) == 1 { sx_leaf(i); } else {
+        if sx_tag(i, put(sx_key, 0, "g")) == 1 { sx_group(i); } else {
+          if sx_tag(i, put(sx_key, 0, "defs")) == 0 && sx_tag(i, put(sx_key, 0, "mask")) == 0 {
+            sx_layer(i, 0, 0);
+          }
+        }
+      }
+      i = sx_after[i];
+    }
+    if svg_used == 32 { fail("empty SVG drawing"); }
+    i = 0;
+    while i < sx_nodes {
+      if sx_visited[i] == 0 { fail("unsupported SVG definition"); }
+      i = i + 1;
+    }
+    i = 1;
+    while i < sx_attrs {
+      if sx_seen[i] == 0 { fail("unsupported SVG attribute"); }
+      i = i + 1;
+    }
+    return 0;
+  }

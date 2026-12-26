@@ -1,0 +1,100 @@
+  proc sv_pi():f64 { return from_bits64(4614256656552045848u); }
+
+  proc sv_abs(x:f64):f64 {
+    if x < f64(0) { return -x; }
+    return x;
+  }
+
+  # Reduce finite binary32 degrees before converting to radians. Each
+  # doubling is exact and at most 128 halvings are needed.
+  proc sv_radians(deg:f32):f64 {
+    var x = sv_abs(f64(deg));
+    var period = f64(360);
+    while period < x { period = period * f64(2); }
+    while period >= f64(360) {
+      if x >= period { x = x - period; }
+      period = period / f64(2);
+    }
+    if deg < f32(0) { x = -x; }
+    return x * (sv_pi() / f64(180));
+  }
+
+  # Recover the low product using Dekker's split. Reduced arguments and
+  # the small integer denominators here cannot overflow the splitter.
+  proc sv_low(a:f64, b:f64, product_:f64):f64 {
+    let sa = f64(134217729) * a;
+    let sb = f64(134217729) * b;
+    let ah = sa - (sa - a);
+    let bh = sb - (sb - b);
+    let al = a - ah;
+    let bl = b - bh;
+    return (((ah * bh - product_) + ah * bl) + al * bh) + al * bl;
+  }
+
+  # Reduce to the closest quarter turn. Carry the low bits of pi/2
+  # separately to preserve tiny displacements at quadrant boundaries.
+  proc sv_trig(angle_:f64, shift_) :f64 {
+    let half_ = sv_pi() / f64(2);
+    var quadrant = 0;
+    var x = angle_;
+    while x > half_ / f64(2) {
+      x = x - half_;
+      quadrant = quadrant + 1;
+    }
+    while x < -half_ / f64(2) {
+      x = x + half_;
+      quadrant = quadrant - 1;
+    }
+    let tail_ = -f64(quadrant) * from_bits64(4364452196894661639u);
+    let mode_ = (quadrant + shift_ + 16) % 4;
+    let square = -x * x;
+    let low_ = sv_low(-x, x, square) - f64(2) * x * tail_;
+    var j = 23 - mode_ % 2;
+    var value_ = f64(1);
+    var error_ = f64(0);
+    while j > 1 {
+      let den = f64(j * (j - 1));
+      let prod_ = square * value_;
+      let rest = sv_low(square, value_, prod_) + square * error_ + low_ * value_;
+      let q = prod_ / den;
+      let rounded = q * den;
+      let residual = ((prod_ - rounded) - sv_low(q, den, rounded) + rest) / den;
+      value_ = f64(1) + q;
+      error_ = (f64(1) - value_ + q) + residual;
+      j = j - 2;
+    }
+    if mode_ % 2 == 0 {
+      let hi = x * value_;
+      value_ = hi + (sv_low(x, value_, hi) + x * error_ + tail_ * value_);
+    } else { value_ = value_ + error_; }
+    if mode_ >= 2 { return -value_; }
+    return value_;
+  }
+
+  proc sv_sine(x:f64):f64 { return sv_trig(x, 0); }
+  proc sv_cosine(x:f64):f64 { return sv_trig(x, 1); }
+
+  # atan2 via two half-angle reductions, then an alternating series
+  # with argument at most tan(pi/16).
+  proc sv_angle(y:f64, x:f64):f64 {
+    let ax = sv_abs(x);
+    let ay = sv_abs(y);
+    if ax == f64(0) && ay == f64(0) { return f64(0); }
+    var t = f64(0);
+    if ax >= ay { t = ay / ax; } else { t = ax / ay; }
+    t = t / (f64(1) + sqrt(f64(1) + t * t));
+    t = t / (f64(1) + sqrt(f64(1) + t * t));
+    var term = t;
+    var value_ = t;
+    var j = 3;
+    while j <= 25 {
+      term = term * (-t * t);
+      value_ = value_ + term / f64(j);
+      j = j + 2;
+    }
+    value_ = value_ * f64(4);
+    if ay > ax { value_ = sv_pi() / f64(2) - value_; }
+    if x < f64(0) { value_ = sv_pi() - value_; }
+    if y < f64(0) { value_ = -value_; }
+    return value_;
+  }

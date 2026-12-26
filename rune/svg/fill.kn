@@ -1,0 +1,372 @@
+  proc sf_min(a:f32, b:f32):f32 {
+    if a < b { return a; }
+    return b;
+  }
+
+  proc sf_max(a:f32, b:f32):f32 {
+    if a > b { return a; }
+    return b;
+  }
+
+  # First sample at or above a coordinate, clipped to the padded plane.
+  proc sf_sample(y:f32) {
+    let bounded = sf_max(f32(0), sf_min(f32(sf_stride), y));
+    if sf_color_grid == 1 { return i64(floor32(bounded * f32(4) + f32(1) / f32(2))); }
+    return -i64(floor32(f32(1) / f32(2) - f32(16) * bounded));
+  }
+
+  proc sf_cross(row, x:f32, dir_) {
+    sf_total = sf_total + 1;
+    if sf_total >= len(sf_x) { fail("SVG crossing capacity"); }
+    var previous = 0;
+    var j = sf_head[row];
+    while j != 0 && sf_x[j] < x {
+      sf_steps = sf_steps + 1;
+      if sf_steps > 8388608 { fail("SVG crossing work limit"); }
+      previous = j;
+      j = sf_next[j];
+    }
+    sf_x[sf_total] = x;
+    sf_dir[sf_total] = dir_;
+    sf_next[sf_total] = j;
+    if previous == 0 { sf_head[row] = sf_total; } else { sf_next[previous] = sf_total; }
+    return 0;
+  }
+
+  # Color raster grid adapted from tiny-skia 0.12 edge.rs.
+  # Copyright 2006 The Android Open Source Project
+  # Copyright 2020 Yevhenii Reizner. See LICENSE.tiny-skia.
+  proc sf_div(a, b) {
+    if a < 0 { return -((-a + b - 1) / b); }
+    return a / b;
+  }
+
+  proc sf_fixed(x:f32) {
+    if x < f32(0) { return -i64(floor32(-x * f32(256))); }
+    return i64(floor32(x * f32(256)));
+  }
+
+  proc sf_delta(a, b, c, d) {
+    let t = sf_div((8 * a - 15 * b + 6 * c + d) * 19, 512);
+    let s = sf_div((a + 6 * b - 15 * c + 8 * d) * 19, 512);
+    var x = t;
+    var y = s;
+    if t < 0 { x = -t; }
+    if s < 0 { y = -s; }
+    if x > y { return x; }
+    return y;
+  }
+
+  proc sf_sections(x, y) {
+    var dist = x + y / 2;
+    if y > x { dist = y + x / 2; }
+    dist = (dist + 16) / 32;
+    var steps_ = 2;
+    while dist >= 2 && steps_ < 64 {
+      steps_ = steps_ * 2;
+      dist = dist / 4;
+    }
+    return steps_;
+  }
+
+  proc sf_fixed_edge(x0, y0, x1, y1, dir_) {
+    if y0 == y1 { return 0; }
+    var j = sf_div(y0 + 32, 64);
+    var stop_ = sf_div(y1 + 32, 64);
+    let first_ = sf_sample(sf_top);
+    let last_ = sf_sample(sf_bottom);
+    if j < first_ { j = first_; }
+    if stop_ > last_ { stop_ = last_; }
+    if j >= stop_ { return 0; }
+    let slope = (x1 - x0) * 65536 / (y1 - y0);
+    let offset_ = sf_div((j * 64 + 32 - y0) * slope, 65536);
+    var fx = (x0 + offset_) * 1024;
+    while j < stop_ {
+      let x = f32(sf_div(fx + 32768, 65536)) / f32(4);
+      sf_cross(j, sf_min(sf_right, sf_max(sf_left, x)), dir_);
+      fx = fx + slope;
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  # Include the lower endpoint and exclude the upper one. A shared
+  # vertex on a sample line must change winding exactly once.
+  proc sf_edge(ax:f32, ay:f32, bx:f32, by:f32) {
+    if ay == by { return 0; }
+    if sf_color_grid == 1 {
+      if ay > by { return sf_fixed_edge(sf_fixed(bx), sf_fixed(by), sf_fixed(ax), sf_fixed(ay), -1); }
+      return sf_fixed_edge(sf_fixed(ax), sf_fixed(ay), sf_fixed(bx), sf_fixed(by), 1);
+    }
+    let low_ = sf_sample(sf_max(sf_top, sf_min(ay, by)));
+    let high_ = sf_sample(sf_min(sf_bottom, sf_max(ay, by)));
+    var dir_ = 1;
+    if ay > by { dir_ = -1; }
+    var j = low_;
+    while j < high_ {
+      let y = f32(2 * j + 1) / f32(32);
+      let t = (y - ay) / (by - ay);
+      let x = ax + t * (bx - ax);
+      sf_cross(j, sf_min(sf_right, sf_max(sf_left, x)), dir_);
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  proc sf_axis(p, offset_:f32):f32 {
+    let value = from_bits32(u64(load32(svg_ops, p))) * sf_scale + offset_;
+    if !isfinite(value) || value < -f32(1048576) || value > f32(1048576) {
+      fail("SVG raster coordinate limit");
+    }
+    return value;
+  }
+
+  proc sf_bend(a:f32, b:f32, c:f32):f32 {
+    let d = a - f32(2) * b + c;
+    return sf_max(d, -d);
+  }
+
+  proc sf_eval(a:f32, b:f32, c:f32, d:f32, t:f32):f32 {
+    let s = f32(1) - t;
+    return s * s * (a * s + f32(3) * b * t) + t * t * (f32(3) * c * s + d * t);
+  }
+
+  # Split color curves at vertical extrema so every edge advances
+  # monotonically through the subpixel rows.
+  proc sf_split(axis, t:f32) {
+    let a = sf_cp[axis];
+    let b = sf_cp[axis+2];
+    let c = sf_cp[axis+4];
+    let d = sf_cp[axis+6];
+    let ab = a + (b - a) * t;
+    let bc = b + (c - b) * t;
+    let cd = c + (d - c) * t;
+    let left_ = ab + (bc - ab) * t;
+    let right_ = bc + (cd - bc) * t;
+    let mid_ = left_ + (right_ - left_) * t;
+    sf_piece[axis] = sf_fixed(a);
+    sf_piece[axis+2] = sf_fixed(ab);
+    sf_piece[axis+4] = sf_fixed(left_);
+    sf_piece[axis+6] = sf_fixed(mid_);
+    sf_cp[axis] = mid_;
+    sf_cp[axis+2] = right_;
+    sf_cp[axis+4] = cd;
+    if axis == 1 { sf_piece[5] = sf_piece[7]; sf_cp[3] = mid_; }
+    return 0;
+  }
+
+  proc sf_setup(axis, dir_, count, factor) {
+    var j = axis;
+    if dir_ < 0 { j = j + 6; }
+    let a = sf_piece[j];
+    let b = sf_piece[j + 2*dir_];
+    let c = sf_piece[j + 4*dir_];
+    let d = sf_piece[j + 6*dir_];
+    let first_ = 3 * (b - a) * factor;
+    let second_ = 3 * (a - 2*b + c) * factor;
+    let third_ = (d + 3*(b - c) - a) * factor;
+    sf_pos[axis] = a * 1024;
+    sf_diff[axis] = first_ + sf_div(second_, count) + sf_div(third_, count * count);
+    sf_third[axis] = sf_div(6 * third_, count);
+    sf_second[axis] = 2 * second_ + sf_third[axis];
+    return 0;
+  }
+
+  proc sf_advance(axis, count, divisor) {
+    let step_ = sf_div(sf_diff[axis], divisor);
+    if axis == 0 || step_ > 0 { sf_pos[axis] = sf_pos[axis] + step_; }
+    sf_diff[axis] = sf_diff[axis] + sf_div(sf_second[axis], count);
+    sf_second[axis] = sf_second[axis] + sf_third[axis];
+    return sf_div(sf_pos[axis], 1024);
+  }
+
+  proc sf_monotone() {
+    let dx = sf_delta(sf_piece[0], sf_piece[2], sf_piece[4], sf_piece[6]);
+    let dy = sf_delta(sf_piece[1], sf_piece[3], sf_piece[5], sf_piece[7]);
+    let count = sf_sections(dx, dy);
+    var dir_ = 1;
+    var last_ = 6;
+    if sf_piece[1] > sf_piece[7] { dir_ = -1; last_ = 0; }
+    var factor = 1024 / count;
+    if factor < 64 { factor = 64; }
+    let divisor = count * factor / 1024;
+    sf_setup(0, dir_, count, factor);
+    sf_setup(1, dir_, count, factor);
+    var x = sf_piece[6-last_];
+    var y = sf_piece[7-last_];
+    var i = 1;
+    while i < count {
+      let u = sf_advance(0, count, divisor);
+      let v = sf_advance(1, count, divisor);
+      sf_fixed_edge(x, y, u, v, dir_);
+      x = u;
+      y = v;
+      i = i + 1;
+    }
+    return sf_fixed_edge(x, y, sf_piece[last_], sf_piece[last_+1], dir_);
+  }
+
+  proc sf_color_curve() {
+    let a = sf_cp[7] - sf_cp[1] + f32(3) * (sf_cp[3] - sf_cp[5]);
+    let b = sf_cp[1] - sf_cp[3] - sf_cp[3] + sf_cp[5];
+    let c = sf_cp[3] - sf_cp[1];
+    let disc = b * b - a * c;
+    var t = f32(0);
+    var u = f32(0);
+    if a == f32(0) {
+      if b != f32(0) { t = -c / (f32(2) * b); }
+    } else {
+      if disc >= f32(0) {
+        var q = -b - sqrt(disc);
+        if b < f32(0) { q = -b + sqrt(disc); }
+        if q != f32(0) {
+          t = sf_min(q / a, c / q);
+          u = sf_max(q / a, c / q);
+        }
+      }
+    }
+    if t > f32(0) && t < f32(1) {
+      sf_split(0, t);
+      sf_split(1, t);
+      sf_monotone();
+      u = (u - t) / (f32(1) - t);
+    }
+    if u > f32(0) && u < f32(1) {
+      sf_split(0, u);
+      sf_split(1, u);
+      sf_monotone();
+    }
+    var i = 0;
+    while i < 8 { sf_piece[i] = sf_fixed(sf_cp[i]); i = i + 1; }
+    return sf_monotone();
+  }
+
+  # The maximum second derivative bounds chord error per axis by
+  # 6 * bend / (8 * segments^2). Target 1/256 device pixel.
+  proc sf_curve(p, x:f32, y:f32, u:f32, v:f32) {
+    let a = sf_axis(p + 4, sf_dx);
+    let b = sf_axis(p + 8, sf_dy);
+    let c = sf_axis(p + 12, sf_dx);
+    let d = sf_axis(p + 16, sf_dy);
+    if sf_color_grid == 1 {
+      sf_cp[0] = x;
+      sf_cp[1] = y;
+      sf_cp[2] = a;
+      sf_cp[3] = b;
+      sf_cp[4] = c;
+      sf_cp[5] = d;
+      sf_cp[6] = u;
+      sf_cp[7] = v;
+      return sf_color_curve();
+    }
+    let mx = sf_max(sf_bend(x, a, c), sf_bend(a, c, u));
+    let my = sf_max(sf_bend(y, b, d), sf_bend(b, d, v));
+    let count = -i64(floor32(-sqrt(f32(192) * sf_max(mx, my))));
+    if count > 2048 { fail("SVG curve work limit"); }
+    var px = x;
+    var py = y;
+    var i = 1;
+    while i < count {
+      let t = f32(i) / f32(count);
+      let tx = sf_eval(x, a, c, u, t);
+      let ty = sf_eval(y, b, d, v, t);
+      sf_edge(px, py, tx, ty);
+      px = tx;
+      py = ty;
+      i = i + 1;
+    }
+    return sf_edge(px, py, u, v);
+  }
+
+  proc sf_edges(start_, end_) {
+    if start_ < 0 || end_ > svg_used || start_ >= end_ || (end_ - start_) % 28 != 0 {
+      fail("invalid SVG raster range");
+    }
+    if load32(svg_ops, start_) != 77 { fail("expected SVG move"); }
+    var x = f32(0);
+    var y = f32(0);
+    var ox = x;
+    var oy = y;
+    var p = start_;
+    while p < end_ {
+      let verb = load32(svg_ops, p);
+      var u = sf_axis(p + 20, sf_dx);
+      var v = sf_axis(p + 24, sf_dy);
+      if verb == 77 {
+        sf_edge(x, y, ox, oy);
+        ox = u;
+        oy = v;
+      } else {
+        if verb == 67 { sf_curve(p, x, y, u, v); } else {
+          if verb == 90 { u = ox; v = oy; } else {
+            if verb != 76 { fail("invalid SVG raster command"); }
+          }
+          sf_edge(x, y, u, v);
+        }
+      }
+      x = u;
+      y = v;
+      p = p + 28;
+    }
+    return sf_edge(x, y, ox, oy);
+  }
+
+  # Integrate fractional horizontal coverage on every occupied span.
+  proc sf_scan(row, even) {
+    var j = sf_head[row];
+    var winding = 0;
+    var left_ = f32(0);
+    while j != 0 {
+      let right_ = sf_x[j];
+      if winding != 0 && (even == 0 || winding % 2 != 0) && right_ > left_ {
+        var col = i64(floor32(left_));
+        while f32(col) < right_ {
+          let hi = sf_min(f32(col + 1), right_);
+          var amount = hi - sf_max(f32(col), left_);
+          if sf_color_grid == 1 && amount == f32(1) && row % 4 == 3 { amount = f32(63) / f32(64); }
+          sf_row[col] = sf_row[col] + amount;
+          col = col + 1;
+        }
+      }
+      winding = winding + sf_dir[j];
+      left_ = right_;
+      j = sf_next[j];
+    }
+    if winding != 0 { fail("unbalanced SVG edges"); }
+    return 0;
+  }
+
+  proc sf_resolve(stride, even, samples) {
+    var i = 0;
+    var y = 0;
+    while y < stride {
+      i = 0;
+      while i < stride { sf_row[i] = f32(0); i = i + 1; }
+      i = y * samples;
+      while i < (y + 1) * samples { sf_scan(i, even); i = i + 1; }
+      i = 0;
+      while i < stride {
+        var alpha = sf_row[i] * f32(255) / f32(16);
+        if sf_color_grid == 1 { alpha = sf_min(f32(255), sf_row[i] * f32(64)); }
+        pixels[y * stride + i] = i64(floor32(alpha + f32(1) / f32(2)));
+        i = i + 1;
+      }
+      y = y + 1;
+    }
+    return 0;
+  }
+
+  proc svg_fill(start_, end_, stride, even) {
+    if stride < 1 || stride > 640 || stride * stride > len(pixels) { fail("SVG plane size"); }
+    sf_stride = stride;
+    sf_total = 0;
+    sf_steps = 0;
+    sf_left = sf_max(f32(0), sf_left);
+    sf_right = sf_min(f32(stride), sf_right);
+    var samples = 16;
+    if sf_color_grid == 1 { samples = 4; }
+    var i = 0;
+    while i < samples * stride { sf_head[i] = 0; i = i + 1; }
+    if sf_right > sf_left && sf_bottom > sf_top { sf_edges(start_, end_); }
+    return sf_resolve(stride, even, samples);
+  }

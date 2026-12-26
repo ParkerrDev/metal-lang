@@ -1,0 +1,24 @@
+  proc main() {
+    var n = 0;
+    var more = 1;
+    while n < len(svg_data) && more == 1 {
+      let got = read(0, svg_data, n, len(svg_data) - n);
+      if got == 0 { more = 0; }
+      n = n + got;
+    }
+    svg_begin(0, n);
+    var c = svg_next();
+    while c > 0 {
+      scratch_[0] = c;
+      var i = 0;
+      while i < sv_arity(c) {
+        store32(scratch_, 1 + i * 4, i64(to_bits(svg_args[i])));
+        i = i + 1;
+      }
+      write(1, scratch_, 0, 1 + 4 * i);
+      c = svg_next();
+    }
+    if c < 0 { return 1; }
+    return 0;
+  }
+}

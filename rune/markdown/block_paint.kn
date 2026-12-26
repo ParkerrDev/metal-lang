@@ -1,0 +1,31 @@
+  # Retain the ordered display commands of an outgoing Markdown block.
+  # The checkbox cache owns its control. Do not replay input widgets,
+  # clocks, or layers left over from earlier frames.
+  proc md_block_paint(kind_,verb_,editor_) {
+    if verb_==17 { return 1; }
+    if verb_>=23 && verb_<=25 && kind_==37 { return 1; }
+    if verb_>=18 && verb_<=22 && (kind_==24 || kind_==37) { return 1; }
+    if kind_>=20 && kind_<=22 { return 0; }
+    if verb_>=1 && verb_<=4 { return 1; }
+    if verb_==6 && editor_==0 { return 1; }
+    if verb_>=9 && verb_<=12 { return 1; }
+    return 0;
+  }
+
+  # Stable group kinds for the presence clock, independent of theme.
+  proc md_block_kind(role_,paint_,margin_) {
+    if paint_==38 || paint_==39 { return 9; }
+    if paint_==17 { return 4; }
+    if paint_==23 { return 5; }
+    if role_==7 { return 6; }
+    if margin_==8 { return 7; }
+    if paint_==10 { return 8; }
+    return 3;
+  }
+
+  # Rune culls fills at effective alpha <= 0.0005. Neutral rules are
+  # white at 5 percent in dark mode and black at 10 percent in light.
+  proc md_rule_presence(alpha_,dark_) {
+    if alpha_*(200-100*dark_)<=65535 { return 0; }
+    return alpha_;
+  }

@@ -1,0 +1,9 @@
+  # One window. Two pending transactions share 64 slots, plus the 17 live queue entries.
+  buf al_input[4099];
+  buf al_output[4099];
+  buf al_text[331776];
+  words al_end[82];
+  words al_priority[82];
+  words al_rows[128];
+  words al_count[2];
+  var al_how;

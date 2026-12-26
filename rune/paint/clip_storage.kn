@@ -5,3 +5,8 @@
   var clip_rounded;
   var clip_empty;
   var clip_plain;
+  var allow_stops;
+  var frame_lo;
+  var frame_hi;
+  var curve_lo;
+  var curve_hi;

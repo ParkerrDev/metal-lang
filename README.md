@@ -224,6 +224,7 @@ From x86-64 Linux, Metal can [build console programs](native/desktop) for Linux,
 | --- | --- |
 | [WebAssembly](docs/web.md) | [Run a shader](https://parkerrdev.github.io/metal-lang/web/) or [download the SDK](docs/downloads/metal-web.zip) for files, byte streams, workers and offline demos. |
 | [Rune](rune) | [Step through a switch animation](https://parkerrdev.github.io/metal-lang/#ports) or [try the Todo app](https://parkerrdev.github.io/metal-lang/?program=todo#ports) on Linux, macOS or Windows. |
+| [Metal Lens](docs/lens.md) | Explore calls, read source and compare two versions of a function in the terminal. |
 | [Linux tools](utilities) | Search with `lgrep`, browse files with `lls` and `lfind`, or fetch a URL with `lfetch`. |
 | [Geometry](forms) | Compile one outline into an icon, a solid and an offline drawing path. Query their coordinates. |
 | [Sensors](examples/sensors.kn) | Take the median of three readings and protect it against a bit flip. |
@@ -241,6 +242,17 @@ In the [partial Rune port](rune), Metal handles layout, clicks, keyboard input, 
 Run `make solver todo` and `./build/rune-todo` to [try a scrolling list](rune/todo) with keyboard navigation and two animation modes.
 
 Run `make rune-test` for the library and application tests and the Lean list proof. After `make cross`, run `python3 -B -m bench.desktop` to build the seven console programs, including the switch logic, for all six targets.
+
+### Explore a project
+
+[Metal Lens](docs/lens.md) is written in Metal. On x86-64 Linux, point it at its own source and the two programs from the pig demo.
+
+```sh
+make lens
+build/metallang-lens utilities/lens.kn docs/bank
+```
+
+Press **Right** to follow a call, **Enter** to inspect the source and **/** to find a function. Press **q** to quit.
 
 ### Linux tools
 

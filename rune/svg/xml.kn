@@ -1,0 +1,173 @@
+  # A bounded reader for authored SVG. No external declarations or entities.
+  proc sx_peek() {
+    if sx_cursor >= sx_end { return -1; }
+    return svg_data[sx_cursor];
+  }
+
+  proc sx_skip() {
+    var c = sx_peek();
+    while c == 9 || c == 10 || c == 13 || c == 32 {
+      sx_cursor = sx_cursor + 1;
+      c = sx_peek();
+    }
+    return 0;
+  }
+
+  proc sx_take(c) {
+    if sx_peek() != c { fail("unexpected SVG delimiter"); }
+    sx_cursor = sx_cursor + 1;
+    return 0;
+  }
+
+  proc sx_word() {
+    let a = sx_cursor;
+    var c = sx_peek();
+    while (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+          (sx_cursor > a && (c == 45 || (c >= 48 && c <= 57))) {
+      sx_cursor = sx_cursor + 1;
+      c = sx_peek();
+    }
+    if sx_cursor == a || sx_cursor - a > 63 { fail("invalid SVG name"); }
+    return sx_cursor - a;
+  }
+
+  proc sx_same(a, b, n) {
+    var k = 0;
+    while k < n {
+      if svg_data[a + k] != svg_data[b + k] { return 0; }
+      k = k + 1;
+    }
+    return 1;
+  }
+
+  proc sx_matches(a, n, size_) {
+    if n != size_ { return 0; }
+    var k = 0;
+    while k < n {
+      if svg_data[a + k] != sx_key[k] { return 0; }
+      k = k + 1;
+    }
+    return 1;
+  }
+
+  proc sx_tag(i, size_) {
+    if i >= sx_nodes { return 0; }
+    return sx_matches(sx_start[i], sx_size[i], size_);
+  }
+
+  proc sx_attr(i, size_) {
+    var k = sx_first[i];
+    while k < sx_limit[i] {
+      if sx_matches(sx_name[k], sx_length[k], size_) == 1 {
+        sx_seen[k] = 1;
+        return k;
+      }
+      k = k + 1;
+    }
+    return 0;
+  }
+
+  proc sx_value(k, size_) {
+    if k == 0 { return 0; }
+    return sx_matches(sx_lo[k], sx_hi[k] - sx_lo[k], size_);
+  }
+
+  proc sx_attribute(first_) {
+    let k = sx_attrs;
+    if k >= len(sx_lo) { fail("SVG attribute limit"); }
+    sx_name[k] = sx_cursor;
+    sx_length[k] = sx_word();
+    var j = first_;
+    while j < k {
+      if sx_length[j] == sx_length[k] && sx_same(sx_name[j], sx_name[k], sx_length[k]) == 1 {
+        fail("duplicate SVG attribute");
+      }
+      j = j + 1;
+    }
+    sx_skip();
+    sx_take(61);
+    sx_skip();
+    let quote_ = sx_peek();
+    if quote_ != 34 && quote_ != 39 { fail("expected quoted SVG value"); }
+    sx_take(quote_);
+    sx_lo[k] = sx_cursor;
+    while sx_peek() != quote_ {
+      let c = sx_peek();
+      if c == 60 || c == 38 || (c < 32 && c != 9 && c != 10 && c != 13) {
+        fail("invalid SVG attribute");
+      }
+      sx_cursor = sx_cursor + 1;
+    }
+    sx_hi[k] = sx_cursor;
+    sx_take(quote_);
+    sx_seen[k] = 0;
+    sx_attrs = k + 1;
+    return 0;
+  }
+
+  proc sx_open(depth_) {
+    let i = sx_nodes;
+    if i >= len(sx_start) || depth_ >= len(sx_stack) { fail("SVG element limit"); }
+    if depth_ == 0 && i != 0 { fail("multiple SVG roots"); }
+    sx_visited[i] = 0;
+    sx_start[i] = sx_cursor;
+    sx_size[i] = sx_word();
+    sx_first[i] = sx_attrs;
+    sx_nodes = i + 1;
+    var prev = sx_cursor;
+    sx_skip();
+    while sx_peek() != 47 && sx_peek() != 62 {
+      if sx_cursor == prev { fail("missing SVG attribute separator"); }
+      sx_attribute(sx_first[i]);
+      prev = sx_cursor;
+      sx_skip();
+    }
+    sx_limit[i] = sx_attrs;
+    if sx_peek() == 47 {
+      sx_take(47);
+      sx_take(62);
+      sx_after[i] = sx_nodes;
+      return depth_;
+    }
+    sx_take(62);
+    sx_stack[depth_] = i;
+    return depth_ + 1;
+  }
+
+  proc sx_index(n) {
+    sx_nodes = 0;
+    sx_attrs = 1;
+    sx_cursor = 0;
+    sx_end = n;
+    var depth_ = 0;
+    sx_skip();
+    while sx_cursor < n {
+      if sx_peek() != 60 {
+        if depth_ == 0 || sx_tag(sx_stack[depth_ - 1], put(sx_key, 0, "title")) == 0 {
+          fail("unexpected SVG text");
+        }
+        while sx_cursor < n && sx_peek() != 60 {
+          if sx_peek() == 38 || sx_peek() == 0 { fail("invalid SVG title"); }
+          sx_cursor = sx_cursor + 1;
+        }
+      } else {
+        sx_take(60);
+        if sx_peek() == 47 {
+          sx_take(47);
+          if depth_ == 0 { fail("unexpected SVG close"); }
+          depth_ = depth_ - 1;
+          let i = sx_stack[depth_];
+          let a = sx_cursor;
+          if sx_word() != sx_size[i] || sx_same(a, sx_start[i], sx_size[i]) == 0 {
+            fail("mismatched SVG close");
+          }
+          sx_skip();
+          sx_take(62);
+          sx_after[i] = sx_nodes;
+        } else { depth_ = sx_open(depth_); }
+      }
+      sx_skip();
+    }
+    if depth_ != 0 || sx_nodes == 0 { fail("incomplete SVG document"); }
+    return 0;
+  }

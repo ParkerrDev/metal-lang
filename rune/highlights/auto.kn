@@ -1,0 +1,199 @@
+  proc au_punctuation(i,b,c) {
+    if b==40 || b==41 || b==91 || b==93 || b==123 || b==125 { return au_emit(i,i+1,32); }
+    if b==46 {
+      if c==46 {
+        var p=i+2;
+        while au_byte(p)==46 { p=p+1; }
+        if au_byte(p)==61 { p=p+1; }
+        return au_emit(i,p,25);
+      }
+      let next_=au_emit(i,i+1,35);
+      au_after_dot=1;
+      return next_;
+    }
+    if b==58 && c==61 { return au_emit(i,i+2,25); }
+    if b==58 && c==58 { return au_emit(i,i+2,35); }
+    if b==44 || b==59 || b==58 { return au_emit(i,i+1,35); }
+    if b==43 || b==45 || b==42 || b==47 || b==37 || b==61 || b==33 || b==60 ||
+       b==62 || b==38 || b==124 || b==94 || b==126 || b==63 || b==92 {
+      return au_emit(i,i+1,25);
+    }
+    return au_emit(i,i+1,0);
+  }
+
+  proc au_step(i) {
+    if au_depth>0 { return au_block_comment(i); }
+    if au_quote!=0 { return au_string(i); }
+    let b=ar[i];
+    if au_space(b)==1 { return i+1; }
+    let c=au_byte(i+1);
+    if b==47 && (c==47 || c==42) { return au_slash(i,c); }
+    if b==45 && c==45 { return au_dash(i); }
+    if b==35 { return au_hash(i); }
+    if b==34 || b==96 || b==39 && c==39 && au_byte(i+2)==39 { return au_open(i,i,0); }
+    if b==39 { return au_single(i); }
+    if au_digit(b)==1 { return au_number(i); }
+    if b==36 || b==64 {
+      if b==36 && c==34 {
+        au_quote=34;
+        au_width=1;
+        au_hashes=0-1;
+        return au_mark(i,i+2,44);
+      }
+      let e=au_ident(i+1);
+      if b==64 && (e>i+1 || au_prev==0 && (c==40 || c==91)) { return au_emit(i,e,1); }
+      if e==i+1 { return au_emit(i,e,25); }
+      if au_call(e)==1 { return au_emit(i,e,14); }
+      return au_emit(i,e,58);
+    }
+    if b==114 || b==98 || b==99 || b==102 {
+      let after=au_prefixed(i,b,c);
+      if after>i { return after; }
+    }
+    if au_letter(b)==1 { return au_name(i,au_ident(i)); }
+    if b>=128 {
+      let e=au_ident(i);
+      if e==i {
+        let next_=au_emit(i,au_next(i),0);
+        au_prev=b;
+        return next_;
+      }
+      var id_=0;
+      if au_after_fn==1 || au_call(e)==1 { id_=14; }
+      let next_=au_emit(i,e,id_);
+      au_prev=97;
+      return next_;
+    }
+    return au_punctuation(i,b,c);
+  }
+
+  proc au_save() {
+    let offset=au_line-au_origin;
+    let at=12*au_checkpoints;
+    if at>0 && offset-load32(au_checkpoint,at-12)<256 { return 0; }
+    store32(au_checkpoint,at,offset);
+    au_checkpoint[at+4]=au_depth;
+    au_checkpoint[at+5]=au_doc;
+    au_checkpoint[at+6]=au_quote;
+    au_checkpoint[at+7]=au_width;
+    store32(au_checkpoint,at+8,au_hashes+1);
+    au_checkpoints=au_checkpoints+1;
+    return 0;
+  }
+
+  # Every earlier checkpoint shares the same prefix. A changed byte
+  # invalidates that line and all subsequent states.
+  proc au_restore(start,n) {
+    var lo=0;
+    var hi=au_checkpoints;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      let offset=load32(au_checkpoint,mid*12);
+      if offset<=n && cmpbytes(ar,start,hl_source,0,offset)==0 { lo=mid+1; }
+      else { hi=mid; }
+    }
+    if lo==0 { return 0; }
+    let at=12*(lo-1);
+    au_checkpoints=lo;
+    au_depth=au_checkpoint[at+4];
+    au_doc=au_checkpoint[at+5];
+    au_quote=au_checkpoint[at+6];
+    au_width=au_checkpoint[at+7];
+    au_hashes=load32(au_checkpoint,at+8)-1;
+    return load32(au_checkpoint,at);
+  }
+
+  proc au_resume(start,n) {
+    if hl_cached!=81 || hl_cached_n==0 { return 0; }
+    let old=hl_cached_n;
+    if old<n && cmpbytes(ar,start,hl_source,0,old)==0 {
+      let b=ar[start+old];
+      let last=ar[start+old-1];
+      if b==10 || b==13 || last==10 || last==13 { return old; }
+    }
+    return au_restore(start,n);
+  }
+
+  # Carry multiline delimiters and comment depth across physical lines.
+  # Leave the original line terminators uncolored.
+  proc au_run(start,n,resume_) {
+    au_origin=start;
+    au_line=start+resume_;
+    if resume_==0 {
+      au_checkpoints=0;
+      au_depth=0;
+      au_quote=0;
+    }
+    var left=n-resume_;
+    if left>65536 {
+      copybytes(hl_mem,resume_,hl_zero,0,65536);
+      left=left-65536;
+    }
+    copybytes(hl_mem,n-left,hl_zero,0,left);
+    while au_line<start+n {
+      if au_line==start || ar[au_line-1]==10 || ar[au_line-1]==13 { au_save(); }
+      au_stop=au_line;
+      while au_stop<start+n && ar[au_stop]!=10 && ar[au_stop]!=13 { au_stop=au_stop+1; }
+      au_prev=0;
+      au_after_fn=0;
+      au_after_dot=0;
+      au_next_close=au_line;
+      au_bracket=au_line;
+      var p=au_line;
+      while p<au_stop {
+        let next_=au_step(p);
+        if next_<=p || next_>au_stop { return 0; }
+        p=next_;
+      }
+      if au_quote==34 && au_width==1 && au_hashes<0 { au_quote=0; }
+      au_line=au_stop+1;
+      if au_line<start+n && ar[au_stop]==13 && ar[au_line]==10 { au_line=au_line+1; }
+    }
+    return 1;
+  }
+
+  proc au_ranges(start,n) {
+    var i=0;
+    var count=0;
+    var previous=0;
+    while i<n {
+      let style=hl_table[73600+hl_mem[i]];
+      if style>0 {
+        if previous!=style {
+          if count==32768 { return count; }
+          count=count+1;
+        }
+        rf[start+i]=style;
+      }
+      previous=style;
+      i=i+1;
+    }
+    return count;
+  }
+
+  # Named lexers use the same scratch memory, so changing lexer always
+  # invalidates the automatic scanner's saved token bytes.
+  proc hl_prepare(lang,start,n) {
+    if lang<1 || lang>81 || n<0 || n>len(hl_source) { return 0; }
+    if hl_cached==lang && n==hl_cached_n && cmpbytes(ar,start,hl_source,0,n)==0 {
+      au_reused=n;
+      return 1;
+    }
+    au_reused=0;
+    if lang==81 { au_reused=au_resume(start,n); }
+    hl_cached=0;
+    if lang==81 {
+      if au_run(start,n,au_reused)==0 { return 0; }
+    } else {
+      if hl_run(lang,start,n)==0 { return 0; }
+    }
+    copybytes(hl_source,au_reused,ar,start+au_reused,n-au_reused);
+    hl_cached=lang;
+    hl_cached_n=n;
+    return 1;
+  }
+
+  proc hl_syntax(start,n) {
+    if hl_cached==81 { return au_ranges(start,n); }
+    return hl_ranges(start,n);
+  }

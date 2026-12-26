@@ -18,6 +18,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KERN = ROOT / "kern"
+TARGET = []
+RUNNER = []
 BUILD = ROOT / "build" / "json"
 SEED = int(os.environ.get("KERN_JSON_SEED", "20261214"))
 
@@ -622,7 +624,7 @@ def build(name, source):
     path = BUILD / f"{name}.kn"
     path.write_text(source)
     exe = BUILD / name
-    subprocess.run([str(KERN), "build", str(path), "--io", "-o", str(exe)],
+    subprocess.run([str(KERN), "build", str(path), "--io", *TARGET, "-o", str(exe)],
                    check=True)
     return exe
 
@@ -967,7 +969,7 @@ def check(name, got, want):
 def run_decoder(exe, lines, rows):
     size = shape("Row")[0]
     data = b"".join(line + b"\n" for line in lines)
-    out = subprocess.run([str(exe)], input=data, capture_output=True,
+    out = subprocess.run([*RUNNER, str(exe)], input=data, capture_output=True,
                          check=True).stdout
     pos = 0
 
@@ -1105,7 +1107,7 @@ def encoder_cases(count):
     codes = {}
     for i in range(count):
         rec, arena = random_record(rng, cap)
-        got = subprocess.run([str(exe)], input=rec + arena,
+        got = subprocess.run([*RUNNER, str(exe)], input=rec + arena,
                              capture_output=True, check=True).stdout
         head, _, rest = got.partition(b"\n")
         e = int(head)
@@ -1119,15 +1121,11 @@ def encoder_cases(count):
     return codes
 
 
-def diagnostic(name, body, code, *flags, cross=False):
+def diagnostic(name, body, code, *flags):
     BUILD.mkdir(parents=True, exist_ok=True)
     path = BUILD / f"{name}.kn"
     path.write_text(SOURCE + "\n" + body)
-    compiler = ROOT / ("kern-cross" if cross else "kern")
-    if cross and not compiler.exists():
-        print(f"skip {name}: build kern-cross first")
-        return
-    command = [str(compiler), "--json", "build", str(path), "--io", *flags,
+    command = [str(KERN), "--json", "build", str(path), "--io", *flags, *TARGET,
                "-o", str(BUILD / name)]
     r = subprocess.run(command, capture_output=True, text=True)
     found = f'"code":"{code}"' in r.stderr if code else r.returncode == 0
@@ -1168,7 +1166,7 @@ task {
 }
 """
     exe = build("keywords", source)
-    got = subprocess.run([str(exe)], input=b'{"in":2,"read":4,"bytes":1}',
+    got = subprocess.run([*RUNNER, str(exe)], input=b'{"in":2,"read":4,"bytes":1}',
                          capture_output=True, check=True)
     check("keyword fields", got.stdout, b'{"bytes":7,"in":2,"read":4}')
     diagnostic("duplicate keyword", source.replace("in:", "bytes:"), "E15")
@@ -1190,28 +1188,28 @@ def diagnostics():
                "E71")
     diagnostic("no binding", WRAP % "try json(r, a, w, b, 0, 2) else { return 1; }",
                "E78")
-    diagnostic("arm", WRAP % ok, "E09", "--target", "aarch64", cross=True)
+    diagnostic("valid", WRAP % ok, None)
 
 
 def example():
     exe = BUILD / "jsonl"
     subprocess.run([str(KERN), "build", str(ROOT / "examples" / "jsonl.kn"),
-                    "--io", "-o", str(exe)], check=True)
+                    "--io", *TARGET, "-o", str(exe)], check=True)
     lines = (b'{"kind":"usage","model":"m1","tokens":12,"id":7}\n'
              b'{"kind":"text","model":"m1"}\n{"tokens":5,"kind":"usage"}\n'
              b'{"kind":"usage","tokens":-1}')
-    r = subprocess.run([str(exe)], input=lines, capture_output=True)
+    r = subprocess.run([*RUNNER, str(exe)], input=lines, capture_output=True)
     check("example", (r.returncode, r.stdout),
           (0, b'{"kind":"usage","model":"m1","tokens":12}\n'
               b'{"kind":"usage","tokens":5}\n{"kind":"usage"}\n'))
     for data, err in [(b'{"kind":"usage"}\n{"kind":\n', b"2 22\n"),
                       (b"[]\n7", b"2 74\n")]:
-        r = subprocess.run([str(exe)], input=data, capture_output=True)
+        r = subprocess.run([*RUNNER, str(exe)], input=data, capture_output=True)
         check("example error", (r.returncode, r.stderr), (1, err))
 
 
 def main():
-    subprocess.run(["make", "-s", "kern"], cwd=ROOT, check=True)
+    subprocess.run(["make", "-s", KERN.name], cwd=ROOT, check=True)
     for members in (False, True):
         op = "jsonmap" if members else "json"
         lines = cases(members)
@@ -1230,4 +1228,11 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--arm"]:
+        KERN = ROOT / "kern-cross"
+        TARGET = ["--target", "aarch64"]
+        RUNNER = ["qemu-aarch64-static"]
+        BUILD = ROOT / "build" / "json-arm"
+    elif sys.argv[1:]:
+        sys.exit("usage: task_json.py [--arm]")
     main()

@@ -1,0 +1,145 @@
+  proc md_scalar(p) {
+    let b = ar[p];
+    var c = b;
+    if b >= 192 {
+      c = b%32*64 + ar[p+1]%64;
+      if b >= 224 { c = c%1024*64 + ar[p+2]%64; }
+      if b >= 240 { c = c%32768*64 + ar[p+3]%64; }
+    }
+    return c;
+  }
+
+  proc md_fold_number(start) {
+    var p=start;
+    var v=0;
+    while p<start+6 { v=v*10+md_folds[p]-48; p=p+1; }
+    return v;
+  }
+
+  proc md_key_add(c) {
+    md_key[md_key_size]=c;
+    md_key_size=md_key_size+1;
+    return 0;
+  }
+
+  proc md_fold(c) {
+    if c>=65 && c<=90 { return md_key_add(c+32); }
+    if c<128 { return md_key_add(c); }
+    if md_fold_size==0 { md_fold_size=md_fold_data(); }
+    var lo=0;
+    var hi=md_fold_size/24;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      let v=md_fold_number(mid*24);
+      if v==c {
+        var p=mid*24+6;
+        while p<mid*24+24 {
+          let part=md_fold_number(p);
+          if part==0 { return 0; }
+          md_key_add(part);
+          p=p+6;
+        }
+        return 0;
+      }
+      if v<c { lo=mid+1; } else { hi=mid; }
+    }
+    return md_key_add(c);
+  }
+
+  # Keep escaped punctuation in the key. Collapse ASCII whitespace before
+  # folding. Input is a validated UTF-8 range starting at an open bracket.
+  proc md_label(first,e) {
+    md_key_size=0;
+    var p=first+1;
+    var count=0;
+    var space_=0;
+    var newline=0;
+    while p<e && count<=999 {
+      let c=ar[p];
+      let before=p;
+      if c==91 { return -1; }
+      if c==93 {
+        if md_key_size==0 { return -1; }
+        return p+1;
+      }
+      if c==32 || (c>=9 && c<=13) {
+        if c==10 || c==13 {
+          if newline==1 { return -1; }
+          newline=1;
+          if c==13 && p+1<e && ar[p+1]==10 { p=p+1; }
+        }
+        space_=1;
+      } else {
+        if space_==1 && md_key_size>0 { md_key_add(32); }
+        space_=0;
+        newline=0;
+        md_fold(md_scalar(p));
+        if md_escape(p,e)==1 {
+          p=p+1;
+          md_key_add(ar[p]);
+          count=count+2;
+        }
+        if c>=192 { p=p+1; }
+        if c>=224 { p=p+1; }
+        if c>=240 { p=p+1; }
+      }
+      # The pinned scanner charges whitespace and non-ASCII bytes,
+      # plus escaped punctuation. Ordinary ASCII does not add to the counter.
+      if space_==1 || c>=128 { count=count+p-before+1; }
+      p=p+1;
+    }
+    return -1;
+  }
+
+  proc md_same_key(i) {
+    if md_refs[i].size!=md_key_size { return 0; }
+    var j=0;
+    while j<md_key_size {
+      if md_keys[md_refs[i].start+j]!=md_key[j] { return 0; }
+      j=j+1;
+    }
+    return 1;
+  }
+
+  proc md_slot() {
+    var pos=0;
+    var j=0;
+    while j<md_key_size {
+      pos=(pos*131+md_key[j])%len(md_slots);
+      j=j+1;
+    }
+    while md_slots[pos]!=0 {
+      if md_same_key(md_slots[pos]-1)==1 { return pos; }
+      pos=(pos+1)%len(md_slots);
+    }
+    return pos;
+  }
+
+  proc md_reference(first,last,e,opener) {
+    var stop=last+1;
+    var suffix=-1;
+    if stop<e && ar[stop]==91 {
+      if stop+1<e && ar[stop+1]==93 { stop=stop+2; }
+      else { suffix=md_label(stop,e); }
+    }
+    if suffix>=0 { stop=suffix; }
+    else {
+      if md_label(first,last+1)!=last+1 { return -1; }
+    }
+    let i=md_slots[md_slot()]-1;
+    if i<0 { return -1; }
+    let cost=20+md_refs[i].limit-md_refs[i].url;
+    if opener >= 0 {
+      if cost>md_ref_room { return -1; }
+      md_ref_room=md_ref_room-cost;
+    }
+    let k=md_link_count;
+    md_links[k].start=first;
+    md_links[k].close=last;
+    md_links[k].stop=stop;
+    md_links[k].url=md_refs[i].url;
+    md_links[k].limit=md_refs[i].limit;
+    md_links[k].title_end=md_refs[i].title_end;
+    md_link_count=k+1;
+    return stop;
+  }

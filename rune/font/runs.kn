@@ -80,7 +80,7 @@
     }
     let scale = size/f32(font_u16(font_table(0)+18));
     var shaped = n;
-    if script == 0 && font_table(6) != 0 { shaped = font_substitute(n); }
+    if script == 0 && font_table(6) != 0 { shaped = font_substitute(n,font_tabular); }
     i = 0;
     while i < shaped {
       unicode_save(i,shaped,scale,cell);

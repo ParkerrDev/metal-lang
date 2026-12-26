@@ -438,3 +438,103 @@ op_TDIRRECORD:
     orr w0,w0,w5,lsl #16
 .Ldr_done:
     ret
+
+// b3compress(state, input, start, n). Keep the full message in four
+// registers. Each TBL selects one four-word vector by byte index.
+.macro b3_gather indexes
+    tbl v6.16b,{v16.16b-v19.16b},\indexes\().16b
+    add v0.4s,v0.4s,v1.4s
+    add v0.4s,v0.4s,v6.4s
+    eor v3.16b,v3.16b,v0.16b
+.endm
+.macro b3_ror reg,bits
+    ushr v6.4s,\reg\().4s,#\bits
+    sli v6.4s,\reg\().4s,#(32-\bits)
+    mov \reg\().16b,v6.16b
+.endm
+.macro b3_mix
+    ldp q4,q5,[x6],#32
+    b3_gather v4
+    rev32 v3.8h,v3.8h
+    add v2.4s,v2.4s,v3.4s
+    eor v1.16b,v1.16b,v2.16b
+    b3_ror v1,12
+    b3_gather v5
+    b3_ror v3,8
+    add v2.4s,v2.4s,v3.4s
+    eor v1.16b,v1.16b,v2.16b
+    b3_ror v1,7
+.endm
+op_TB3COMPRESS:
+    cmp x1,#44
+    b.lo .Lb3_bad
+    subs x3,x3,x4
+    b.lo .Lb3_bad
+    cmp x5,x3
+    b.hi .Lb3_bad
+    cmp x5,#64
+    b.hi .Lb3_bad
+    add x2,x2,x4
+    b.eq .Lb3_full
+    sub sp,sp,#64
+    movi v0.16b,#0
+    stp q0,q0,[sp]
+    stp q0,q0,[sp,#32]
+    mov x3,#0
+    cbz x5,.Lb3_ready
+.Lb3_tail:
+    ldrb w4,[x2,x3]
+    strb w4,[sp,x3]
+    add x3,x3,#1
+    cmp x3,x5
+    b.lo .Lb3_tail
+.Lb3_ready:
+    mov x2,sp
+.Lb3_full:
+    ldp q16,q17,[x2]
+    ldp q18,q19,[x2,#32]
+    cmp x5,#64
+    b.eq .Lb3_loaded
+    add sp,sp,#64
+.Lb3_loaded:
+    ldp q0,q1,[x0]
+    adr x6,.Lb3_iv
+    ldr q2,[x6],#16
+    ldr d3,[x0,#32]
+    ldr w4,[x0,#40]
+    mov v3.s[2],w5
+    mov v3.s[3],w4
+    mov w7,#7
+.Lb3_round:
+    b3_mix
+    ext v1.16b,v1.16b,v1.16b,#4
+    ext v2.16b,v2.16b,v2.16b,#8
+    ext v3.16b,v3.16b,v3.16b,#12
+    b3_mix
+    ext v1.16b,v1.16b,v1.16b,#12
+    ext v2.16b,v2.16b,v2.16b,#8
+    ext v3.16b,v3.16b,v3.16b,#4
+    subs w7,w7,#1
+    b.ne .Lb3_round
+    eor v0.16b,v0.16b,v2.16b
+    eor v1.16b,v1.16b,v3.16b
+    stp q0,q1,[x0]
+    mov w0,#0
+    ret
+.Lb3_bad:
+    mov w0,#1
+    ret
+.Lb3_iv:
+    .long 1779033703,3144134277,1013904242,2773480762
+.macro b3_round a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p
+    .irp index,\a,\c,\e,\g,\b,\d,\f,\h,\i,\k,\m,\o,\j,\l,\n,\p
+        .byte 4*\index,4*\index+1,4*\index+2,4*\index+3
+    .endr
+.endm
+    b3_round 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+    b3_round 2,6,3,10,7,0,4,13,1,11,12,5,9,14,15,8
+    b3_round 3,4,10,12,13,2,7,14,6,5,9,0,11,15,8,1
+    b3_round 10,7,12,9,14,3,13,15,4,0,11,2,5,8,1,6
+    b3_round 12,13,9,11,15,10,14,8,7,2,5,3,0,1,6,4
+    b3_round 9,14,11,5,8,12,15,1,13,3,0,10,2,6,4,7
+    b3_round 11,15,5,0,1,9,8,6,14,10,2,12,3,4,7,13

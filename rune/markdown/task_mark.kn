@@ -1,0 +1,83 @@
+  # Three scalar springs per checkbox. Each stores position, velocity
+  # and destination. The first two control presence of the check and
+  # the active mark. The third controls the check's own opacity.
+  proc md_mark_sample(at_,lane_,us_,velocity_):f32 {
+    let goal_=md_mark_lanes[at_+2];
+    let start_=md_mark_lanes[at_];
+    let speed_=md_mark_lanes[at_+1];
+    if us_==0 {
+      if velocity_==1 { return speed_; }
+      return start_;
+    }
+    var response_=250;
+    if lane_<2 {
+      response_=300;
+      if goal_==f32(0) { response_=240; }
+    }
+    let w_=from_bits32(u64(1086918619))/(f32(response_)/f32(1000));
+    let t_=f32(f64(us_)/f64(1000000));
+    let d_=start_-goal_;
+    let b_=speed_+w_*d_;
+    let decay_=md_enter_exp(w_*t_);
+    if velocity_==1 { return (b_-w_*d_-w_*b_*t_)*decay_; }
+    return goal_+(d_+b_*t_)*decay_;
+  }
+
+  proc md_glyph_begin(at_,lane_,pos_:f32,v_:f32,target_:f32) {
+    let j_=at_+3*lane_;
+    md_mark_lanes[j_]=pos_;
+    md_mark_lanes[j_+1]=v_;
+    md_mark_lanes[j_+2]=target_;
+    return 0;
+  }
+
+  # States 20, 21 and 22 are open, checked and active respectively.
+  proc md_mark_change(at_,old_,age_,before_,after_) {
+    var check_=f32(1);
+    var active_=f32(0);
+    var opacity_=f32(0);
+    var vc_=f32(0);
+    var va_=f32(0);
+    var vo_=f32(0);
+    var prior_=f32(0);
+    if before_==21 { opacity_=f32(1); prior_=opacity_; }
+    if before_==22 { check_=f32(0); active_=f32(1); }
+    if age_>0 {
+      let us_=age_-1;
+      check_=md_mark_sample(old_,0,us_,0);
+      vc_=md_mark_sample(old_,0,us_,1);
+      active_=md_mark_sample(old_+3,1,us_,0);
+      va_=md_mark_sample(old_+3,1,us_,1);
+      opacity_=md_mark_sample(old_+6,2,us_,0);
+      vo_=md_mark_sample(old_+6,2,us_,1);
+      prior_=md_mark_lanes[old_+8];
+      if before_==22 && (check_*f32(255)<f32(1) || opacity_<=f32(1)/f32(1000)) {
+        check_=f32(0);
+        vc_=f32(0);
+      }
+      if before_!=22 && active_*f32(255)<f32(1) { active_=f32(0); va_=f32(0); }
+    }
+    var next_=f32(0);
+    if after_==21 { next_=f32(1); }
+    if after_==22 {
+      next_=prior_;
+      if opacity_<=f32(1)/f32(1000) { check_=f32(0); vc_=f32(0); }
+      md_glyph_begin(at_,0,check_,vc_,f32(0));
+      md_glyph_begin(at_,1,active_,va_,f32(1));
+    } else {
+      if before_==22 && check_==f32(0) { opacity_=next_; vo_=f32(0); }
+      md_glyph_begin(at_,0,check_,vc_,f32(1));
+      md_glyph_begin(at_,1,active_,va_,f32(0));
+    }
+    return md_glyph_begin(at_,2,opacity_,vo_,next_);
+  }
+
+  proc md_mark_alpha(at_,active_,us_,ink_) {
+    let j_=at_+3*active_;
+    var a_=md_mark_sample(j_,active_,us_,0);
+    if md_mark_lanes[j_+2]==f32(0) && a_*f32(255)<f32(1) { return -1; }
+    if active_==0 { a_=a_*md_mark_sample(at_+6,2,us_,0); }
+    if a_<=f32(1)/f32(1000) { return -1; }
+    if a_>=f32(1) { return ink_; }
+    return i64(floor64(f64(a_)*f64(ink_)+f64(1)/f64(2)));
+  }

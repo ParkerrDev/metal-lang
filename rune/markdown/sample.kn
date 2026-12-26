@@ -1,0 +1,58 @@
+  # Count body rows only. Streaming tables omit the last unfinished row.
+  # Settled large tables need the first 24 and the eight longest nonempty
+  # cells per column, ranked by display bytes with earlier rows winning ties.
+  proc md_sample_begin(rows_, cols_, streaming_, unfinished) {
+    if rows_ < 0 || rows_ > len(md_selected) || cols_ < 0 || cols_ > 128 ||
+       streaming_ < 0 || streaming_ > 1 || unfinished < 0 || unfinished > 1 {
+      fail("invalid Markdown sample");
+    }
+    md_sample_rows = rows_;
+    md_sample_cols = cols_;
+    if streaming_ == 1 && unfinished == 1 && rows_ > 0 { md_sample_rows = rows_ - 1; }
+    md_sample_head = md_sample_rows;
+    if streaming_ == 0 && rows_ > 32 { md_sample_head = 24; }
+    md_sample_next = md_sample_head * cols_;
+    var i = 0;
+    while i < rows_ {
+      md_selected[i] = 0;
+      if i < md_sample_head { md_selected[i] = 1; }
+      i = i + 1;
+    }
+    i = 0;
+    while i < cols_ * 8 {
+      md_top_size[i] = 0;
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # Feed only nonempty tail cells, in row-major order. The caller can
+  # discard each row's text once it has supplied the byte lengths.
+  proc md_sample_cell(row_, col_, bytes_) {
+    if row_ < md_sample_head || row_ >= md_sample_rows || col_ < 0 || col_ >= md_sample_cols || bytes_ < 0 {
+      fail("invalid Markdown sample cell");
+    }
+    let index_ = row_ * md_sample_cols + col_;
+    if index_ < md_sample_next { fail("unordered Markdown sample"); }
+    md_sample_next = index_ + 1;
+    let base_ = col_ * 8;
+    var i = base_ + 7;
+    if bytes_ <= md_top_size[i] { return 0; }
+    while i > base_ && bytes_ > md_top_size[i - 1] {
+      md_top_size[i] = md_top_size[i - 1];
+      md_top_row[i] = md_top_row[i - 1];
+      i = i - 1;
+    }
+    md_top_size[i] = bytes_;
+    md_top_row[i] = row_;
+    return 0;
+  }
+
+  proc md_sample_end() {
+    var i = 0;
+    while i < md_sample_cols * 8 {
+      if md_top_size[i] > 0 { md_selected[md_top_row[i]] = 1; }
+      i = i + 1;
+    }
+    return 0;
+  }

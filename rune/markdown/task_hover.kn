@@ -1,0 +1,34 @@
+  # Rune neutral hover is composited over the fill in premultiplied
+  # sRGB. P3 stores straight RGBA bytes, so unpremultiply only once.
+  proc md_task_channel(byte_:f64,top_:f64,weight_:f64,alpha_:f64) {
+    return i64(floor64((byte_*weight_+f64(255)*top_)/alpha_+f64(1)/f64(2)));
+  }
+
+  proc md_task_overlay(remaining_,dark_,r0_:f64,g0_:f64,b0_:f64,a0_:f64) {
+    let fade_=md_hover_alpha(remaining_,1);
+    # Premultiplied neutral surface_hover from Rune's sRGB renderer.
+    var opacity_=fade_*f64(70)/f64(1000);
+    var red_=fade_*f64(5429542)/f64(1000000000);
+    var green_=fade_*f64(60471976)/f64(10000000000);
+    var blue_=fade_*f64(7328776)/f64(1000000000);
+    if dark_==1 {
+      opacity_=fade_*f64(16)/f64(1000);
+      red_=opacity_;
+      green_=opacity_;
+      blue_=opacity_;
+    }
+    let weight_=a0_*(f64(1)-opacity_)/f64(255);
+    let alpha_=opacity_+weight_;
+    let a_=i64(floor64(f64(255)*alpha_+f64(1)/f64(2)));
+    if a_==0 { return 0; }
+    let r_=md_task_channel(r0_,red_,weight_,alpha_);
+    let g_=md_task_channel(g0_,green_,weight_,alpha_);
+    let b_=md_task_channel(b0_,blue_,weight_,alpha_);
+    return ((r_*256+g_)*256+b_)*256+a_;
+  }
+
+  proc md_task_hover(remaining_,dark_,rgba_) {
+    if remaining_<=0 { return rgba_; }
+    return md_task_overlay(remaining_,dark_,f64(rgba_/16777216),f64(rgba_/65536%256),
+                           f64(rgba_/256%256),f64(rgba_%256));
+  }

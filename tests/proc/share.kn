@@ -1,0 +1,20 @@
+task {
+  buf packet[4097];
+  proc check(s,f,n) {
+    try let sent=sendfd(s,f,packet,n) else { return errno(); }
+    if sent>0 { return 0; }
+    return 1;
+  }
+  proc main() {
+    try let fd=memoryfile() else { return errno(); }
+    let n=put(packet,0,"shared bytes");
+    try write(fd,packet,0,n) else { return errno(); }
+    if check(0,fd,0)!=22 || check(0,fd,4097)!=22 || check(0,fd, -1)!=22 ||
+       check(0, -1,1)!=22 || check( -1,fd,1)!=22 || check(0,32767,1)!=9 { return 71; }
+    let m=put(packet,0,"header");
+    try let sent=sendfd(0,fd,packet,m) else { return errno(); }
+    try close(fd) else { return errno(); }
+    if sent!=m { return 72; }
+    return 0;
+  }
+}

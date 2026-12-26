@@ -918,3 +918,127 @@ t_opt_slice_args:
     add rsp,56
 .Lslice_arg_skip:
     ret
+
+# A pure two-argument predicate may return a bool or its integer spelling.
+# Match the complete framed body, including operand order and return. Only
+# the signed comparison condition varies. No source expression is replayed.
+.section .rodata
+.Lpred_x86:
+    .byte 0x55,0x48,0x89,0xe5,0x48,0x81,0xec
+    .long 0
+    .byte 0x48,0x8b,0x85
+    .long 24
+    .byte 0x50,0x48,0x8b,0x85
+    .long 16
+.Lpred_pair:
+    .byte 0x48,0x89,0xc1,0x58
+    .byte 0x48,0x39,0xc8,0x0f
+.Lpred_cc:
+.ifdef ENABLE_ARM
+.Lpred_arm:
+    .long 0xa9bf7b9d,0xaa1c03fd,0xd2800002,0xcb020f9c
+    .long 0xd2800062,0x8b020fa2,0xf9400040,0xf81f8f80
+    .long 0xd2800042,0x8b020fa2,0xf9400040
+.Lpred_arm_pair:
+    .long 0xaa0003e1,0xf8408780,0xeb01001f
+.Lpred_arm_cc:
+    .long 0xaa1d03fc,0xa8c17b9d,0xd65f03c0
+.endif
+.text
+t_opt_predicate:
+    mov rdi,[rbx+F_CODE]
+.ifdef ENABLE_ARM
+    cmp qword ptr [arm_target],0
+    jne .Lpred_cross
+.endif
+    lea rax,[rdi+41]
+    cmp rax,[code_end]
+    ja .Lt_stack_call
+    mov esi,offset .Lpred_x86
+    mov ecx,.Lpred_cc-.Lpred_x86
+    repe cmpsb
+    jne .Lt_stack_call
+    movzx eax,byte ptr [rdi]
+    sub eax,0x94
+    cmp eax,11
+    ja .Lt_stack_call
+    mov edx,0xf03                    # e, ne, l, ge, le, g
+    bt edx,eax
+    jnc .Lt_stack_call
+    cmp dword ptr [rdi+1],0xc0b60fc0
+    jne .Lt_stack_call
+    cmp word ptr [rdi+5],0xc3c9
+    jne .Lt_stack_call
+    mov rdx,[code_end]
+    cmp byte ptr [rdx-1],0x50
+    jne .Lt_stack_call
+    # If the entire right expression is one frame read, compare directly
+    # with its slot. R13 precedes the first push, even for nested calls.
+    lea rax,[r13+9]
+    cmp rax,rdx
+    jne 1f
+    cmp dword ptr [r13],0x858b4850
+    jne 1f
+    mov eax,[r13+4]
+    mov dword ptr [r13],0x00853b48   # cmp rax,[rbp+disp32]
+    mov [r13+3],eax
+    lea rax,[r13+7]
+    mov [code_end],rax
+    lea rsi,[rdi-1]
+    mov ecx,6
+    jmp append_code
+1:  # t_user just pushed the second argument. Keep it in RAX instead.
+    # SWAP consumes the first argument, leaving the outer stack intact.
+    dec qword ptr [code_end]
+    lea rsi,[rdi-(.Lpred_cc-.Lpred_pair)]
+    mov ecx,13
+    jmp append_code
+.ifdef ENABLE_ARM
+.Lpred_cross:
+    lea rax,[rdi+72]
+    cmp rax,[code_end]
+    ja .Lt_stack_call
+    mov esi,offset .Lpred_arm
+    mov ecx,.Lpred_arm_cc-.Lpred_arm
+    repe cmpsb
+    jne .Lt_stack_call
+    mov eax,[rdi]
+    and eax,0xffff0fff
+    cmp eax,0x9a9f07e0                # cset x0,cond
+    jne .Lt_stack_call
+    mov eax,[rdi]
+    shr eax,12
+    and eax,15
+    mov edx,0x3c03                  # eq, ne, ge, lt, gt, le
+    bt edx,eax
+    jnc .Lt_stack_call
+    lea r8,[rdi-(.Lpred_arm_cc-.Lpred_arm_pair)]
+    add rdi,4
+    mov ecx,12
+    repe cmpsb
+    jne .Lt_stack_call
+    mov rdx,[code_end]
+    cmp dword ptr [rdx-4],0xf81f8f80
+    jne .Lt_stack_call
+    lea rax,[r13+12]
+    cmp rax,rdx
+    jne 1f
+    cmp dword ptr [r13],0xf81f8f80
+    jne 1f
+    mov eax,[r13+4]
+    mov ecx,eax
+    and ecx,0xffc003ff
+    cmp ecx,0xf94003a0              # ldr x0,[x29,#imm]
+    jne 1f
+    or eax,1                        # use x1, keeping the left value in x0
+    mov [r13],eax
+    lea rax,[r13+4]
+    mov [code_end],rax
+    lea rsi,[r8+8]
+    mov ecx,8
+    jmp append_code
+1:  sub qword ptr [code_end],4
+    mov rsi,r8
+    mov ecx,16
+    jmp append_code
+.endif

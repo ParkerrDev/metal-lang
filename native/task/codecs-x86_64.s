@@ -630,3 +630,105 @@ tx_dirrecord:
 .Ldr_done:
     ret
 tx_dirrecord_end:
+
+# b3compress(state, input, start, n). Four columns in parallel using
+# SSE2. Each half round gathers the message words in lane order.
+.macro b3_gather a,b,c,d
+    movd xmm4,[rdx+4*\a]
+    movd xmm5,[rdx+4*\b]
+    movd xmm6,[rdx+4*\c]
+    movd xmm7,[rdx+4*\d]
+    punpckldq xmm4,xmm5
+    punpckldq xmm6,xmm7
+    punpcklqdq xmm4,xmm6
+    paddd xmm0,xmm1
+    paddd xmm0,xmm4
+    pxor xmm3,xmm0
+.endm
+.macro b3_ror reg,bits
+    movdqa xmm4,\reg
+    psrld \reg,\bits
+    pslld xmm4,32-\bits
+    por \reg,xmm4
+.endm
+.macro b3_mix a,b,c,d,e,f,g,h
+    b3_gather \a,\c,\e,\g
+    pshuflw xmm3,xmm3,0xb1
+    pshufhw xmm3,xmm3,0xb1
+    paddd xmm2,xmm3
+    pxor xmm1,xmm2
+    b3_ror xmm1,12
+    b3_gather \b,\d,\f,\h
+    b3_ror xmm3,8
+    paddd xmm2,xmm3
+    pxor xmm1,xmm2
+    b3_ror xmm1,7
+.endm
+.macro b3_round a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p
+    b3_mix \a,\b,\c,\d,\e,\f,\g,\h
+    pshufd xmm1,xmm1,0x39
+    pshufd xmm2,xmm2,0x4e
+    pshufd xmm3,xmm3,0x93
+    b3_mix \i,\j,\k,\l,\m,\n,\o,\p
+    pshufd xmm1,xmm1,0x93
+    pshufd xmm2,xmm2,0x4e
+    pshufd xmm3,xmm3,0x39
+.endm
+
+tx_b3compress:
+    cmp rsi,44
+    jb .Lb3_bad
+    sub rcx,r8
+    jb .Lb3_bad
+    cmp r9,rcx
+    ja .Lb3_bad
+    cmp r9,64
+    ja .Lb3_bad
+    add rdx,r8
+    cmp r9,64
+    je .Lb3_full
+    sub rsp,64
+    pxor xmm0,xmm0
+    movdqu [rsp],xmm0
+    movdqu [rsp+16],xmm0
+    movdqu [rsp+32],xmm0
+    movdqu [rsp+48],xmm0
+    mov r8,rdi
+    mov rsi,rdx
+    mov rdi,rsp
+    mov rcx,r9
+    rep movsb
+    mov rdi,r8
+    mov rdx,rsp
+.Lb3_full:
+    movdqu xmm0,[rdi]
+    movdqu xmm1,[rdi+16]
+    movdqu xmm2,[rip+.Lb3_iv]
+    movq xmm3,[rdi+32]
+    movd xmm4,r9d
+    movd xmm5,[rdi+40]
+    punpckldq xmm4,xmm5
+    punpcklqdq xmm3,xmm4
+    b3_round 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+    b3_round 2,6,3,10,7,0,4,13,1,11,12,5,9,14,15,8
+    b3_round 3,4,10,12,13,2,7,14,6,5,9,0,11,15,8,1
+    b3_round 10,7,12,9,14,3,13,15,4,0,11,2,5,8,1,6
+    b3_round 12,13,9,11,15,10,14,8,7,2,5,3,0,1,6,4
+    b3_round 9,14,11,5,8,12,15,1,13,3,0,10,2,6,4,7
+    b3_round 11,15,5,0,1,9,8,6,14,10,2,12,3,4,7,13
+    pxor xmm0,xmm2
+    pxor xmm1,xmm3
+    movdqu [rdi],xmm0
+    movdqu [rdi+16],xmm1
+    cmp r9,64
+    je .Lb3_done
+    add rsp,64
+.Lb3_done:
+    xor eax,eax
+    ret
+.Lb3_bad:
+    mov eax,1
+    ret
+.Lb3_iv:
+    .long 1779033703,3144134277,1013904242,2773480762
+tx_b3compress_end:

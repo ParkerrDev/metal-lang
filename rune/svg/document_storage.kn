@@ -1,0 +1,18 @@
+  # Preorder XML index. Each subtree occupies [node, sx_after[node]).
+  buf sx_key[64];
+  words sx_start[512];
+  words sx_size[512];
+  words sx_after[512];
+  words sx_first[512];
+  words sx_limit[512];
+  words sx_stack[64];
+  words sx_name[2048];
+  words sx_length[2048];
+  words sx_lo[2048];
+  words sx_hi[2048];
+  buf sx_visited[512];
+  buf sx_seen[2048];
+  var sx_nodes;
+  var sx_attrs;
+  var sx_cursor;
+  var sx_end;

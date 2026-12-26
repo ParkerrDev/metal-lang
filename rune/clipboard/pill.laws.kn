@@ -1,0 +1,23 @@
+law callback(s,a,b,x,y,n,w)
+  req 0 <= s <= 1 && 0 <= a <= b && 0 <= x < y && n >= -1 && w >= 0 =
+  main(s,a,b,x,y,n,w,0) == int(s == 0 && a <= x && y <= b)
+
+law hidden(a,b,x,y,n,w,k)
+  req 0 <= a <= b && 0 <= x < y && n >= -1 && w >= 0 && 0 <= k <= 2 =
+  main(1,a,b,x,y,n,w,k) == 0
+
+law unchanged(a,b,x,y,n,w)
+  req 0 <= a <= b && 0 <= x < y && n >= -1 && w >= 0 && (x < a || y > b) =
+  main(0,a,b,x,y,n,w,1) == a && main(0,a,b,x,y,n,w,2) == w
+
+law fallback_label(a,b,x,y,w)
+  req 0 <= a <= x < y <= b && 0 <= w <= 9223372036854775807 - (y-a) =
+  main(0,a,b,x,y,-1,w,2) == w + (y-a) && main(0,a,b,x,y,-1,w,1) == y
+
+law mapped_label(a,b,x,y,n,w)
+  req 0 <= a <= x < y <= b && n >= 0 && w >= 0 =
+  if w > 9223372036854775807 - n - (x-a) {
+    main(0,a,b,x,y,n,w,2) == -2
+  } else {
+    main(0,a,b,x,y,n,w,2) == w + (x-a) + n && main(0,a,b,x,y,n,w,1) == y
+  }

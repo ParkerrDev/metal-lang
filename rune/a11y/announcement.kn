@@ -1,0 +1,84 @@
+  # One window, one visible message, and two bounded queues. The caller
+  # owns immutable text IDs. Reserve zero for empty or whitespace-only
+  # labels. Priority is 0 off, 1 polite or 2 assertive. Time is in ms.
+  proc ann_reset() {
+    ann_current=0; ann_kind=0; ann_said=0;
+    ann_at=0; ann_done=1; ann_sealed=0;
+    ann_size[0]=0; ann_size[1]=0;
+    return 0;
+  }
+
+  proc ann_install(id_,how_,now_) {
+    ann_current=id_; ann_kind=how_; ann_at=now_;
+    ann_said=(ann_said+1)%4294967296;
+    ann_done=0; ann_sealed=0;
+    return 1;
+  }
+
+  proc ann_take(lane_) {
+    let offset_=lane_*8;
+    let id_=ann_ids[offset_];
+    ann_size[lane_]=ann_size[lane_]-1;
+    var i_=0;
+    while i_<ann_size[lane_] {
+      ann_ids[offset_+i_]=ann_ids[offset_+i_+1];
+      i_=i_+1;
+    }
+    return id_;
+  }
+
+  proc ann_say(id_,how_,active_,now_) {
+    if id_<0 || how_<0 || how_>2 || active_<0 || active_>1 || now_<0 { return -1; }
+    if how_==0 || id_==0 { return 0; }
+    if active_==0 && ann_sealed==1 {
+      ann_size[0]=0; ann_size[1]=0;
+      return ann_install(id_,how_,now_);
+    }
+    ann_sealed=0; ann_at=now_;
+    if ann_done==1 && ann_size[0]+ann_size[1]==0 { return ann_install(id_,how_,now_); }
+    if ann_done==0 && how_==2 && ann_kind==1 {
+      # Preemption retains the delivery number and the newest eight
+      # polite entries. A full lane leaves no room for the displaced ID.
+      var i_=ann_size[0];
+      if i_<8 {
+        while i_>0 { ann_ids[i_]=ann_ids[i_-1]; i_=i_-1; }
+        ann_ids[0]=ann_current; ann_size[0]=ann_size[0]+1;
+      }
+      ann_current=id_; ann_kind=2;
+      return 1;
+    }
+    let lane_=how_-1;
+    if ann_size[lane_]==8 { if ann_take(lane_)<=0 { return -1; } }
+    ann_ids[lane_*8+ann_size[lane_]]=id_;
+    ann_size[lane_]=ann_size[lane_]+1;
+    return 1;
+  }
+
+  proc ann_advance(now_) {
+    if now_<0 { return -1; }
+    if ann_done==0 { return 0; }
+    if ann_size[1]>0 { return ann_install(ann_take(1),2,now_); }
+    if ann_size[0]>0 { return ann_install(ann_take(0),1,now_); }
+    return 0;
+  }
+
+  proc ann_recent(now_) {
+    if ann_current>0 && now_>=ann_at && now_-ann_at<1500 { return 1; }
+    return 0;
+  }
+
+  # Append the parity marker after resolving the current label.
+  proc ann_marker() {
+    if ann_current>0 && ann_said%2==0 { return 1; }
+    return 0;
+  }
+
+  # Return one unseen message per call. Keep the same cursor for the
+  # entire drain. Native hosts may instead set ann_done after publication.
+  proc ann_next(cursor_,now_) {
+    if now_<0 || cursor_<0 || cursor_>4294967295 { return -1; }
+    if ann_said==cursor_ && ann_advance(now_)!=1 { return 0; }
+    if ann_current==0 { return 0; }
+    ann_done=1;
+    return ann_current;
+  }

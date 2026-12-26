@@ -1,0 +1,21 @@
+# Rune's neutral Kit colors, rounded to straight sRGBA8. The last two
+# tokens are the resolved raised layers in back-to-front paint order.
+fn md_card_token(dark_,slot_) =
+  if slot_==0 { if dark_==1 { 303240447 } else { 4042388735 } }
+  else { if slot_==1 { if dark_==1 { 4294967054 } else { 33 } }
+  else { if slot_==2 { if dark_==1 { 471671039 } else { 4294967295 } }
+  else { if slot_==3 { if dark_==1 { 2728766156 } else { 1617127884 } }
+  else { if slot_==4 { if dark_==1 { 4294967053 } else { 26 } }
+  else { if slot_==5 { if dark_==1 { 107 } else { 303439657 } }
+  else { 0 } } } } } }
+
+# Clear the proportional figures bit and set full width. Preserve shrink,
+# scroll, alignment and every unrelated Markdown option.
+fn md_card_flags(flags_) =
+  if flags_<0 || flags_>=8192 { 0 }
+  else { flags_%128 + flags_/256%2*256 + 512 + flags_/1024*1024 }
+
+# A frame temporarily covers the outline. The data table adapter restores
+# the previous outline's presence and replaces only its color.
+fn md_like_outline(outline_,rule_) =
+  if outline_<0 || rule_<0 || rule_>4294967295 { 0-1 } else { rule_+1 }

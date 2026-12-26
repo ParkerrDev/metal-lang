@@ -1,0 +1,48 @@
+  # rf marks isolate starts with 192 and continuations with 128.
+  # Each position counts the marks before the corresponding source byte,
+  # including any closing mark at that boundary but excluding a new open.
+  proc md_project(s,n) {
+    var p = 0;
+    while p<n && rf[s+p]<128 { p = p+1; }
+    if p==n { return 0; }
+    p = 0;
+    var marks = 0;
+    while p<=n {
+      if marks%2==1 && (p==n || rf[s+p]/64!=2) {
+        let close_ = p+3*marks;
+        md_marked[close_] = 226;
+        md_marked[close_+1] = 129;
+        md_marked[close_+2] = 169;
+        marks = marks+1;
+      }
+      store32(md_positions,p*4,marks);
+      if p<n {
+        if rf[s+p]>=192 {
+          let open_ = p+3*marks;
+          md_marked[open_] = 226;
+          md_marked[open_+1] = 129;
+          md_marked[open_+2] = 166;
+          marks = marks+1;
+        }
+        md_marked[p+3*marks] = ar[s+p];
+      }
+      p = p+1;
+    }
+    return n+3*marks;
+  }
+
+  # Rune Marks::range. A range contained in a unit stays between its
+  # marks. A range crossing a boundary includes the marks it crosses.
+  proc md_mark_range(s,a,b) {
+    let left_ = load32(md_positions,a*4);
+    let right_ = load32(md_positions,b*4);
+    md_mark_start = a+3*left_;
+    md_mark_end = b+3*right_;
+    if a<b && rf[s+a]>=128 && rf[s+b-1]>=128 &&
+       left_/2==load32(md_positions,(b-1)*4)/2 {
+      let shift_ = 3*(2*(left_/2)+1);
+      md_mark_start = a+shift_;
+      md_mark_end = b+shift_;
+    }
+    return 0;
+  }

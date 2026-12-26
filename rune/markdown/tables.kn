@@ -1,0 +1,117 @@
+  # Count every field before applying Rune's 128 column display limit.
+  # Store spans for one row only. An escaped pipe is part of the cell.
+  proc md_split(s, e) {
+    var p = md_trim_left(s, e);
+    if p < e && ar[p] == 124 { p = p + 1; }
+    var n = 0;
+    while p < e {
+      p = md_trim_left(p, e);
+      if p == e { return n; }
+      let first = p;
+      while p < e && ar[p] != 124 {
+        if ar[p] == 92 && p + 1 < e { p = p + 1; }
+        p = p + 1;
+      }
+      if n < len(md_cell_start) {
+        var last = p;
+        while last > first && (ar[last - 1] == 32 || ar[last - 1] == 9) { last = last - 1; }
+        md_cell_start[n] = first;
+        md_cell_stop[n] = last;
+      }
+      n = n + 1;
+      p = p + 1;
+    }
+    return n;
+  }
+
+  # Start, center and end are 0, 1 and 2. Keep a separate state for
+  # the leading colon until the rest of that column has been scanned.
+  proc md_separator(s, e, partial) {
+    var p = md_spaces(s, e);
+    if p - s > 3 || p == e { return 0; }
+    var pipe = 0;
+    if ar[p] == 124 { pipe = 1; p = p + 1; }
+    var count = 0;
+    var dash = 0;
+    var seen = 0;
+    var align = 0;
+    while p < e {
+      let c = ar[p];
+      if c == 124 {
+        if dash == 0 && partial == 0 { return 0; }
+        if count < len(md_alignment) { md_alignment[count] = align; }
+        count = count + 1;
+        align = 0;
+        seen = 0;
+        dash = 0;
+        pipe = 1;
+      } else {
+        if c == 58 {
+          if seen == 0 { align = -1; } else {
+            if align == -1 { align = 1; } else { if align == 0 { align = 2; } }
+          }
+          seen = 1;
+        } else {
+          if c == 45 { seen = 1; dash = 1; } else { if c != 32 { return 0; } }
+        }
+      }
+      p = p + 1;
+    }
+    if pipe == 0 { return 0; }
+    if seen == 1 {
+      if dash == 0 && count == 0 && partial == 0 { return 0; }
+      if count < len(md_alignment) { md_alignment[count] = align; }
+      count = count + 1;
+    }
+    return count + partial;
+  }
+
+  # A list consumes its own indentation before the delimiter. The body
+  # ends before the first row that cannot reach the item's content column.
+  proc md_table_scan(start, head_end, end, column) {
+    if head_end >= end || findbyte(ar, start, head_end - start, 124) == head_end { return -1; }
+    let sep = md_after_line(head_end, end);
+    let line_end = md_eol(sep, end);
+    let delim = md_strip_columns(sep,line_end,0,column);
+    if md_scanned_columns < column { return -1; }
+    let cols = md_separator(delim, line_end, 0);
+    if cols == 0 || md_split(start, head_end) != cols { return -1; }
+    md_columns = md_min(cols, len(md_alignment));
+    md_rows = 1;
+    md_table_body = md_after_line(line_end, end);
+    var p = md_table_body;
+    var missing = 0;
+    while p < end {
+      let e = md_eol(p, end);
+      let q = md_trim_left(p, e);
+      if q == e || md_list_stop(q, e, end) == 1 { return p; }
+      if column > 0 && md_columns_before(p,q) < column { return p; }
+      if md_marker_at(q, e) == 1 { return p; }
+      let fields_ = md_split(q, e);
+      missing = missing + cols - md_min(cols, fields_);
+      if fields_ == 0 || missing > 262144 { return p; }
+      md_rows = md_rows + 1;
+      p = md_after_line(e, end);
+    }
+    return end;
+  }
+
+  proc md_table(start, head_end, end) {
+    let stop = md_table_scan(start,head_end,end,0);
+    if stop >= 0 {
+      md_kind = 7;
+      md_start = start;
+      md_stop = stop;
+    }
+    return stop;
+  }
+
+  # Keep only the range in each list row. Recover columns and alignments
+  # on demand, without touching the enclosing list's cursor or extent.
+  proc md_item_table(i) {
+    let start = md_items[i].start;
+    let stop = md_items[i].stop;
+    let next = md_table_scan(start,md_eol(start,stop),stop,md_items[i].column);
+    if next != stop { fail("invalid Markdown item table"); }
+    return 0;
+  }

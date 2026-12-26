@@ -141,7 +141,26 @@
 .equ T_SEARCHDIR,415
 .equ T_WORDSPANS,429
 .equ T_CRCBYTES,430
+.equ T_RMDIR,431
+.equ T_LOCALCONNECT,432
+.equ T_MEMORYFILE,433
+.equ T_SENDFD,434
+.equ T_RECVFDS,435
+.equ T_PIPEFDS,436
+.equ T_RENAME_NEW,437
 .equ T_FINDPAIR,416
+.equ T_UNIXSECONDS,417
+.equ T_TTYSIZE,418
+.equ T_CLOEXEC,419
+.equ T_PASSFD,420
+.equ T_TTYWATCH,421
+.equ T_TTYGET,422
+.equ T_TTYSET,423
+.equ T_OPENPLAIN,424
+.equ T_FILEMARK,425
+.equ T_FDMARK,426
+.equ T_REALUID,427
+.equ T_B3COMPRESS,428
 .equ UWORD,2
 .equ F32,3
 .equ F64,4
@@ -192,6 +211,7 @@ keywords:
     keyword ASM,asm
     .byte 0
 .Lkeys_b:
+    keyword T_B3COMPRESS,b3compress
     keyword T_BEARER,bearer
     keyword T_BIT,bit
     keyword T_BITCAST_I64,bitcast_i64
@@ -210,6 +230,7 @@ keywords:
     keyword T_CHILDMETA,childmeta
     keyword T_CLAIMPAIR,claimpair
     keyword T_CLOSE,close
+    keyword T_CLOEXEC,cloexec
     keyword T_CMPBYTES,cmpbytes
     keyword T_COPYBYTES,copybytes
     keyword T_COPYROWS,copyrows
@@ -234,6 +255,8 @@ keywords:
     keyword T_ERRNO,errno
     .byte 0
 .Lkeys_f:
+    keyword T_FDMARK,fdmark
+    keyword T_FILEMARK,filemark
     keyword T_F32,f32
     keyword T_F64,f64
     keyword T_FAIL,fail
@@ -274,6 +297,7 @@ keywords:
     keyword T_KILL,kill
     .byte 0
 .Lkeys_l:
+    keyword T_LOCALCONNECT,localconnect
     keyword LAW,law
     keyword LEN_FN,len
     keyword LET,let
@@ -284,6 +308,7 @@ keywords:
 .Lkeys_m:
     keyword T_MAP32,map32
     keyword MATCH,match
+    keyword T_MEMORYFILE,memoryfile
     keyword T_META,meta
     keyword T_MKDIR,mkdir
     keyword T_MONOTONIC,monotonic
@@ -294,13 +319,16 @@ keywords:
     keyword T_NUMBER,number
     .byte 0
 .Lkeys_o:
+    keyword T_OPENPLAIN,openplain
     keyword T_OFFER,offer
     keyword T_OPEN,open
     keyword T_ORDERED,ordered
     .byte 0
 .Lkeys_p:
+    keyword T_PASSFD,passfd
     keyword T_PARSE64,parse64
     keyword T_PARSE64S,parse64s
+    keyword T_PIPEFDS,pipefds
     keyword T_PIPEPOOL,pipepool
     keyword T_POLL,poll
     keyword T_POOL,pool
@@ -314,16 +342,20 @@ keywords:
 .Lkeys_q:
     .byte 0
 .Lkeys_r:
+    keyword T_RECVFDS,recvfds
+    keyword T_REALUID,realuid
     keyword T_RADIX64,radix64
     keyword RAW,raw
     keyword T_READ,read
     keyword T_REAP,reap
     keyword T_RENAME,rename
+    keyword T_RENAME_NEW,rename_new
     keyword REQ,req
     keyword T_RESET32,reset32
     keyword T_RESIZE,resize
     keyword T_RETURN,return
     keyword T_RFINDBYTE,rfindbyte
+    keyword T_RMDIR,rmdir
     .byte 0
 .Lkeys_s:
     keyword T_SEARCHDIR,searchdir
@@ -331,6 +363,7 @@ keywords:
     keyword T_SAY,say
     keyword T_SECRET,secret
     keyword T_SEEK,seek
+    keyword T_SENDFD,sendfd
     keyword T_SHL,shl
     keyword T_SHR,shr
     keyword T_SPAWN,spawn
@@ -342,12 +375,17 @@ keywords:
     keyword T_SYNC,sync
     .byte 0
 .Lkeys_t:
+    keyword T_TTYSET,ttyset
+    keyword T_TTYGET,ttyget
+    keyword T_TTYWATCH,ttywatch
     keyword T_TARGET,target
     keyword T_BITS,to_bits
     keyword TRUE,true
     keyword T_TRY,try
+    keyword T_TTYSIZE,ttysize
     .byte 0
 .Lkeys_u:
+    keyword T_UNIXSECONDS,unixseconds
     keyword T_U64,u64
     keyword T_UNLINK,unlink
     keyword T_USHR,ushr
@@ -1329,8 +1367,7 @@ t_statement:
     mov qword ptr [rbx+T_USED],1
     call t_user
     web task_require_zero
-    dual TZERO,0x48,0x85,0xc0,0x0f,0x85
-    call t_reject
+    call t_check_statement
     jmp .Lt_semi
 .Lt_put:
     want 91
@@ -1495,8 +1532,39 @@ t_statement:
     je 4f
     cmp r12,T_CHILDDIR
     je 4f
+    cmp r12,T_LOCALCONNECT
+    jb 8f
+    cmp r12,T_PIPEFDS
+    jbe 4f
+8:
+    cmp r12,T_OPENPLAIN
+    je 4f
+    cmp r12,T_FILEMARK
+    je 2f
+    cmp r12,T_FDMARK
+    je 2f
+    cmp r12,T_REALUID
+    je 4f
+    cmp r12,T_PASSFD
+    je 4f
+    cmp r12,T_TTYWATCH
+    je 4f
+    cmp r12,T_TTYGET
+    je 2f
+    cmp r12,T_TTYSET
+    je 2f
+    cmp r12,T_CLOEXEC
+    je 2f
+    cmp r12,T_TTYSIZE
+    je 4f
+    cmp r12,T_UNIXSECONDS
+    je 4f
     cmp r12,T_SEARCHDIR
     je 4f
+    cmp r12,T_RENAME_NEW
+    je 2f
+    cmp r12,T_RMDIR
+    je 2f
     cmp r12,T_KILL
     je 2f
     cmp r12,T_SPAWN
@@ -1685,7 +1753,7 @@ t_condition:
     test rdx,rdx
     jz 1f
     # The comparison flags are still live. Replace SETcc and MOVZX with
-    # the inverse near branch. Short-circuit joins use the value path.
+    # the inverse near branch. Shared comparison tails keep their entry.
     movzx eax,byte ptr [rdx+21]
     xor al,0x11
     sub qword ptr [code_end],6

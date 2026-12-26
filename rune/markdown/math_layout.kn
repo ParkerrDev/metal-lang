@@ -1,0 +1,6 @@
+# Rune rejects an ASCII word byte after a closing dollar. The optional
+# suffix dialect relaxes that check for letters and underscores only.
+fn md_math_close(solid,next,suffix) =
+  int(solid == 1 && (next < 48 || next > 57) &&
+      (suffix == 1 || ((next < 65 || next > 90) && (next < 97 || next > 122) && next != 95)))
+fn md_math_blank(c) = int(c == 32 || c == 9 || c == 10 || c == 12 || c == 13)

@@ -1,0 +1,139 @@
+  # Projected tab bytes retain their width in columns. A value of five
+  # on a nonspace marks prose that omitted an enclosing quote marker.
+  proc md_quote_tabs(body,next,offset,depth) {
+    var at = body;
+    var column = md_prefix_columns+md_prefix_rest;
+    let first = md_trim_left(body,next);
+    while at < next {
+      let rel = offset+at-body;
+      if rel >= len(md_tab_width) { fail("Markdown quote tab storage full"); }
+      if ar[at] == 91 { store32(md_bracket_origin,4*rel,at); }
+      if ar[at] == 9 {
+        let width = 4-column%4;
+        md_tab_width[rel] = width;
+        column = column+width;
+      } else {
+        md_tab_width[rel] = 0;
+        if at == first && md_prefix_depth < depth { md_tab_width[rel] = 5; }
+        column = column+1;
+      }
+      at = at+1;
+    }
+    return 0;
+  }
+
+  proc md_unquote(s, e, depth, dest) {
+    if s < 0 || e < s || dest < e || dest > len(ar) || depth < 1 {
+      fail("invalid Markdown quote");
+    }
+    var p = s;
+    var pos = dest;
+    md_tab_begin = dest;
+    md_tab_end = dest;
+    md_quote_reset();
+    while p < e {
+      let line_end = md_eol(p, e);
+      let body = md_prefix(p, line_end, depth);
+      let next = md_quote_next(body, line_end, e, depth);
+      if md_prefix_rest + next - body > len(ar) - pos { fail("Markdown quote storage full"); }
+      # Removing a marker between CR and LF must not join two lines.
+      if pos > dest && body > p && body < next && ar[pos-1] == 13 && ar[body] == 10 {
+        ar[pos-1] = 10;
+      }
+      var rest = md_prefix_rest;
+      while rest > 0 {
+        ar[pos] = 32;
+        pos = pos+1;
+        rest = rest-1;
+      }
+      md_quote_tabs(body,next,pos-dest,depth);
+      copybytes(ar, pos, ar, body, next - body);
+      pos = pos + next - body;
+      p = next;
+    }
+    md_tab_end = pos;
+    return pos;
+  }
+
+  # The caller owns [start,end) and reserves up to end-start bytes at dest
+  # when the document contains quotes. Only quoted text is copied.
+  proc md_begin(start, end, dest) {
+    if start < 0 || end < start || end > len(ar) || dest < end || dest > len(ar) {
+      fail("invalid Markdown range");
+    }
+    md_tab_begin = 0;
+    md_tab_end = 0;
+    md_root_miss = 0;
+    md_source = start;
+    md_end_source = end;
+    md_dest = dest;
+    md_read = dest;
+    md_depth = 0;
+    return 0;
+  }
+
+  # Rune upgrades only the final root paragraph to a pending header.
+  proc md_pending() {
+    let first = md_trim_left(md_start, md_stop);
+    if first == md_stop || ar[first] != 124 { return 0; }
+    var tail = md_stop;
+    while tail < md_end_source && (ar[tail] == 32 || ar[tail] == 9 || ar[tail] == 10 || ar[tail] == 13) {
+      tail = tail + 1;
+    }
+    if tail != md_end_source { return 0; }
+    let line_end = md_eol(first, md_stop);
+    let fields_ = md_split(first, line_end);
+    if fields_ < 2 { return 0; }
+    var k = 0;
+    while k < len(md_alignment) { md_alignment[k] = 0; k = k + 1; }
+    if line_end < md_stop {
+      let delim = md_trim_left(md_after_line(line_end, md_stop), md_stop);
+      if delim == md_stop || ar[delim] != 124 || md_separator(delim, md_stop, 1) == 0 { return 0; }
+    }
+    md_kind = 7;
+    md_columns = md_min(fields_, len(md_alignment));
+    md_rows = 1;
+    md_table_body = md_stop;
+    return 0;
+  }
+
+  # Keep md_keep outer frames, then open up to md_depth. Kind zero can
+  # carry a transition for an empty quote. A zero return ends the stream.
+  proc md_step() {
+    md_keep = md_depth;
+    if md_read == md_dest {
+      if md_source == md_end_source { return 0; }
+      let start = md_source;
+      if md_root_miss <= start { md_source = md_next(start, md_end_source); }
+      else {
+        md_bracket_miss = md_root_miss;
+        md_source = md_scan_next(start, md_end_source);
+      }
+      md_root_miss = md_bracket_miss;
+      if md_kind != 6 {
+        if md_kind == 1 { md_pending(); }
+        md_keep = 0;
+        md_depth = 0;
+        return 1;
+      }
+      if md_start != start { md_keep = 0; }
+      md_depth = md_quote_depth;
+      md_keep = md_min(md_keep, md_depth);
+      md_bracket_miss = 0;
+      md_dest = md_unquote(md_start, md_stop, md_depth, md_dest);
+      if md_read == md_dest {
+        md_kind = 0;
+        return 1;
+      }
+    }
+    md_read = md_scan_next(md_read, md_dest);
+    # Mixed CR and LF inside nested containers can expose a prefix the
+    # first pass treated as code. Keep that slice verbatim in the current
+    # quote instead of discarding the document or allocating another copy.
+    if md_kind == 6 { md_kind = 1; return 1; }
+    if md_kind == 1 {
+      md_start = md_trim_left(md_start, md_stop);
+      md_stop = md_trim_right(md_start, md_stop);
+    }
+    return 1;
+  }

@@ -52,3 +52,20 @@ from [Rune's trim fixtures](https://github.com/anomalyco/rune/blob/6310d14246e7d
 on x86-64 and emulated ARM64 and require five incorrect variants to fail.
 The host still owns placement, byte and slot budgets, relocation, GPU
 uploads and actual resource release.
+
+## Offline glyph pages
+
+[glyph_bank.py](glyph_bank.py) reads the four pinned character maps with
+FontTools and rasterizes masks with Pillow at build time. The RGA2 header
+stores the magic, a little-endian u32 key count and that many strictly
+increasing u32 scalars. The 64 pages follow in face order, each with
+sizes 9 through 24. Each page begins with a substitution slot, then
+one record per key. A missing scalar in the requested face uses the
+first other face that covers it. Scalars outside the union use slot zero.
+
+Each 12-byte record contains an absolute u32 mask offset, byte width,
+height and two bearings biased by 128, then a u32 advance in 64ths.
+Masks use one byte per pixel and identical byte ranges can be shared.
+[glyph_bank.kn](glyph_bank.kn) validates the directory and all mask bounds
+before drawing. It uses binary search to locate a scalar. This covers
+individual glyphs, with full shaping and placement still up to the caller.

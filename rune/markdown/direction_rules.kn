@@ -1,0 +1,17 @@
+# 0 inherits, 1 reads left to right, 2 reads right to left.
+# The first strong block anchors the document. Leading neutral blocks
+# follow the tentative direction even if later text anchors the other way.
+fn md_inherit(own_,fallback_) = if own_==0 { fallback_ } else { own_ }
+fn md_strong(class_) = if class_==0 { 1 } else { 2*int(class_==1 || class_==4) }
+fn md_physical(align_,dir_) = if dir_==2 && 0<=align_<=2 { 2-align_ } else { align_ }
+
+fn md_open_unit(c) = int(c==40 || c==91 || c==123 || c==34 || c==39 ||
+  c==171 || c==8220 || c==8216 || c==60)
+fn md_end_unit(c) = int(c==46 || c==44 || c==59 || c==58 || c==33 || c==63 ||
+  c==41 || c==93 || c==125 || c==34 || c==39 || c==187 || c==8221 || c==8217 ||
+  c==1548 || c==1563 || c==1567 || c==1748 || c==8230 || c==62)
+fn md_mate(c) = if c==40 || c==60 || c==91 || c==123 {
+  if c==40 { 41 } else { c+2 }
+} else {
+  if c==41 { 40 } else { if c==62 || c==93 || c==125 { c-2 } else { 0 } }
+}

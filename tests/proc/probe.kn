@@ -7,6 +7,7 @@ task {
   words ids[4];
   words small[3];
   words fds[3];
+  words wide[64];
 
   proc show(x) {
     number(1, x);
@@ -44,6 +45,10 @@ task {
     return t;
   }
 
+  proc wide_error() {
+    try let result = waitfds(wide, 64, 0, 0) else { return 0 - errno(); }
+    return result;
+  }
   proc main() {
     show(env_case(put(name, 0, "PROBE_VALUE")));
     show(env_case(put(name, 0, "PROBE_LONG")));
@@ -87,6 +92,15 @@ task {
     let t1 = clock();
     let t2 = clock();
     if t1 > 0 && t2 >= t1 { show(1); } else { show(0); }
+    var i = 0;
+    while i < 62 { wide[i] = -1; i = i + 1; }
+    wide[62] = 1;
+    try let ready = waitfds(wide, 63, 4611686018427387904, 0) else { return 1; }
+    show(ready);
+    show(wide_error());
+    show(kill_case(-1, 0));
+    show(kill_case(0, 0));
+    show(kill_case(-2147483648, 0));
     return 0;
   }
 }

@@ -1,0 +1,107 @@
+  # Neutral Markdown measures in 1/64 points. The four advances use
+  # weight 530, tabular digits and tracking scaled by the parent font.
+  proc sc_metric(size_,body_,h1_,h2_,small_) {
+    if size_==17 { return h1_; }
+    if size_==15 { return h2_; }
+    if size_==13 { return small_; }
+    return body_;
+  }
+
+  proc sc_advance(a,n,size_) {
+    if n==2 {
+      if sc_labels[a]==70 { return sc_metric(size_,837,1016,896,777); }
+    }
+    if n==3 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"ALT"))==0 { return sc_metric(size_,1260,1530,1350,1170); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"CMD"))==0 { return sc_metric(size_,1610,1955,1725,1495); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"DEL"))==0 { return sc_metric(size_,1282,1557,1374,1191); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"END"))==0 { return sc_metric(size_,1412,1715,1513,1312); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"ESC"))==0 { return sc_metric(size_,1349,1638,1445,1253); }
+      if sc_labels[a]==70 { return sc_metric(size_,1275,1548,1366,1184); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"INS"))==0 { return sc_metric(size_,1143,1388,1225,1062); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"OPT"))==0 { return sc_metric(size_,1404,1704,1504,1303); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"TAB"))==0 { return sc_metric(size_,1327,1611,1422,1232); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"WIN"))==0 { return sc_metric(size_,1392,1690,1491,1292); }
+    }
+    if n==4 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"BKSP"))==0 { return sc_metric(size_,1793,2177,1921,1665); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"CTRL"))==0 { return sc_metric(size_,1770,2150,1897,1644); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"HOME"))==0 { return sc_metric(size_,2057,2498,2204,1911); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"MENU"))==0 { return sc_metric(size_,2045,2483,2191,1899); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"META"))==0 { return sc_metric(size_,1914,2324,2050,1777); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PGDN"))==0 { return sc_metric(size_,1946,2362,2085,1807); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PGUP"))==0 { return sc_metric(size_,1878,2280,2012,1744); }
+    }
+    if n==5 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"BREAK"))==0 { return sc_metric(size_,2266,2752,2428,2104); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"ENTER"))==0 { return sc_metric(size_,2222,2699,2381,2064); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"HYPER"))==0 { return sc_metric(size_,2276,2763,2438,2113); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PAUSE"))==0 { return sc_metric(size_,2210,2684,2368,2052); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PRTSC"))==0 { return sc_metric(size_,2262,2746,2423,2100); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"SHIFT"))==0 { return sc_metric(size_,1979,2403,2121,1838); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"SPACE"))==0 { return sc_metric(size_,2197,2668,2354,2041); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"SUPER"))==0 { return sc_metric(size_,2227,2704,2386,2068); }
+    }
+    if n==6 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"DELETE"))==0 { return sc_metric(size_,2549,3095,2731,2367); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"ESCAPE"))==0 { return sc_metric(size_,2671,3244,2862,2480); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"INSERT"))==0 { return sc_metric(size_,2442,2965,2616,2267); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"OPTION"))==0 { return sc_metric(size_,2626,3189,2813,2438); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PAGEUP"))==0 { return sc_metric(size_,2700,3278,2893,2507); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"RETURN"))==0 { return sc_metric(size_,2752,3341,2948,2555); }
+    }
+    if n==7 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"COMMAND"))==0 { return sc_metric(size_,3759,4564,4027,3490); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"CONTROL"))==0 { return sc_metric(size_,3323,4035,3560,3086); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PAGE UP"))==0 { return sc_metric(size_,2883,3501,3089,2678); }
+    }
+    if n==8 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"CAPSLOCK"))==0 { return sc_metric(size_,3709,4504,3974,3444); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PAGEDOWN"))==0 { return sc_metric(size_,3965,4814,4248,3682); }
+    }
+    if n==9 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"BACKSPACE"))==0 { return sc_metric(size_,4077,4950,4368,3785); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"CAPS LOCK"))==0 { return sc_metric(size_,3893,4727,4171,3615); }
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PAGE DOWN"))==0 { return sc_metric(size_,4149,5037,4445,3852); }
+    }
+    if n==12 {
+      if cmpbytes(sc_labels,a,sc_names,0,put(sc_names,0,"PRINT SCREEN"))==0 { return sc_metric(size_,4926,5981,5277,4574); }
+    }
+    fail("unknown shortcut label");
+  }
+
+  # Half-point dimensions, except the integral side and quarter-point font.
+  proc md_cap_side(size_) { return (17*size_+7)/14; }
+  proc md_cap_gap(size_) { return (5*size_+7)/14; }
+  proc md_cap_radius(size_) { return (8*size_+7)/14; }
+  proc md_cap_font(size_) { return 3*size_; }
+  proc md_cap_tracking(size_) { return (1024*size_+140)/280; }
+
+  proc md_cap_width(k,size_) {
+    let a=sc_at[k];
+    let n=sc_at[k+1]-a;
+    let side_=2*md_cap_side(size_);
+    if n==1 || sc_labels[a]>=128 { return side_; }
+    let pad_=(9*size_+7)/14;
+    let width_=(sc_advance(a,n,size_)+31)/32+2*pad_;
+    if width_<side_ { return side_; }
+    return width_;
+  }
+
+  proc md_chord_width(strokes_,size_) {
+    var x=2;
+    var j=0;
+    while j<strokes_ {
+      # The seven-point gap between strokes scales to size_/2.
+      if j>0 { x=x+size_; }
+      var i=sc_first[j];
+      while i<sc_first[j+1] {
+        if i>sc_first[j] { x=x+md_cap_gap(size_); }
+        sc_x[i]=x;
+        x=x+md_cap_width(i,size_);
+        i=i+1;
+      }
+      j=j+1;
+    }
+    return x+2;
+  }

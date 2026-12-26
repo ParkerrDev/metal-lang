@@ -1,0 +1,38 @@
+task {
+  buf packet[60];
+  buf px_data[1920];
+  words px_clip[24];
+  var px_width;
+  var px_height;
+  var px_depth;
+  proc lesser(a,b) { if a<b { return a; } return b; }
+  proc greater(a,b) { if a>b { return a; } return b; }
+  proc signed_at(i) {
+    let v=load32(packet,4*i);
+    if v>2147483647 { return v-4294967296; }
+    return v;
+  }
+  include "rune/paint/bgra.kn"
+  proc main() {
+    px_width=24; px_height=20;
+    var n=0;
+    while n<20000 {
+      var pos=0;
+      while pos<60 {
+        let got=read(0,packet,pos,60-pos);
+        if got==0 { if pos==0 { return 0; } return 2; }
+        pos=pos+got;
+      }
+      px_clear(n*1221%16777216);
+      px_push(signed_at(7),signed_at(8),signed_at(9),signed_at(10));
+      px_push(signed_at(11),signed_at(12),signed_at(13),signed_at(14));
+      px_box(signed_at(0),signed_at(1),signed_at(2),signed_at(3),signed_at(4),signed_at(5),load32(packet,24));
+      px_pop();
+      px_pop();
+      write(1,px_data,0,len(px_data));
+      n=n+1;
+    }
+    return 3;
+  }
+}
+

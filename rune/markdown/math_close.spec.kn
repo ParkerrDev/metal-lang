@@ -1,0 +1,3 @@
+spec(solid,next,suffix) =
+  out == int(!(solid != 1 || (48 <= next <= 57) ||
+    (suffix != 1 && ((65 <= next <= 90) || (97 <= next <= 122) || next == 95))))

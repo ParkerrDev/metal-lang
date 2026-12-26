@@ -3,6 +3,7 @@
   # CPU records before KRS2 keep the original clip radii in border.
   # The internal turn selector never appears as a wire layer mode.
   proc layer_mode() {
+    if stop_layer() != 0 { return 0; }
     if native_turn != 0 && field(19) == f32(0) && field(13) != f32(0) {
       return 2;
     }

@@ -23,6 +23,67 @@ def compare(work, arch, source, expected, prefix=b""):
     return images[0].read_bytes(), images[-1].read_bytes()
 
 
+def short_circuit(work, arch):
+    # Every evaluated operand writes its ordinal. A skipped call, wrong
+    # Boolean, or extra call changes the trace even if the result agrees.
+    ops = (("==", operator.eq), ("!=", operator.ne), ("<", operator.lt),
+           (">", operator.gt), (">=", operator.ge), ("<=", operator.le))
+    cases = ((LOW, -1, 0, 1), (HIGH, 0, 1, -1), (0, 1, -1, HIGH),
+             (-1, 0, LOW, 0), (1, 1, 1, 1), (0, 0, 0, 0))
+    for join, stop in (("&&", False), ("||", True)):
+        bodies = []
+        answer = bytearray()
+        for i, (symbol, test) in enumerate(ops):
+            for mixed in (False, True):
+                tail, other = ops[(i+1)%6] if mixed else (symbol, test)
+                tests = (test, other, test, other)
+                terms = [f"probe({j},{arg}) {op} 0" for j,(arg,op) in
+                         enumerate(zip("abcd", (symbol,tail,symbol,tail)))]
+                name = f"case{len(bodies)}"
+                bodies.append(f"proc {name}(a,b,c,d){{let hit={join.join(terms)};"
+                              "if hit {return 1;} return 0;}")
+                for args in cases:
+                    for j,(fn,x) in enumerate(zip(tests,args)):
+                        answer.append(48+j)
+                        value = fn(x,0)
+                        if value == stop:
+                            break
+                    answer.append(48+value)
+        calls = "".join(f"number(1,case{i}({','.join(map(str,args))}));"
+                        for i in range(len(bodies)) for args in cases)
+        source = ("task {proc probe(k,x){number(1,k); return x;}" + "".join(bodies) +
+                  "proc main(){" + calls + "return 0;}}")
+        plain, opt = compare(work, arch, source, bytes(answer))
+        if arch == "x86_64":
+            require(len(opt) < len(plain), "comparison chain length")
+
+    # Joins feeding a loop, another comparison, a mixed-precedence
+    # expression or a counting update must keep the same truth value.
+    src = """task { buf a[2]; proc main(){
+      var i=0; var n=0;
+      while i<2 && a[i]<5 && i<3 {
+        if i==0 || i==1 { n=n+1; }
+        let ok=i!=0 && 10/i!=0 || i==0 && a[i]==0;
+        if ok == true {number(1,i);}
+        if i!=0 && i!=1 && a[2]==0 || i<2 && (i==0 || i==1) {number(1,n);}
+        i=i+1;
+      }
+      return 0;
+    }}"""
+    compare(work, arch, src, b"0112")
+    for op, left in (("&&", "1==1"), ("||", "1==0")):
+        src = ("task {proc main(){number(1,7); if "+left+op+
+               "1/0==1 {return 1;} return 0;}}")
+        compare(work, arch, src, None, prefix=b"7")
+    many = " && ".join(["i!=0"]*2048)
+    src = "task {proc main(){let i=0; if "+many+" && 1/i!=0 {return 1;} return 0;}}"
+    plain, opt = compare(work, arch, src, b"")
+    if arch == "x86_64":
+        # Immediates alone save only two bytes per term. Each shared
+        # comparison must also remove a Boolean test and conversion.
+        require(len(plain)-len(opt) >= 2047*9, "unmerged short-circuit edges")
+
+
 def options(work):
     path = work/"program.kn"
     path.write_text("task { proc main(){ return 0; } }")
@@ -30,6 +91,207 @@ def options(work):
         result = subprocess.run([ROOT/"kern", "build", path, *flags, "-o", work/"bad"],
                                 capture_output=True, timeout=5)
         require(result.returncode != 0 and not (work/"bad").exists(), result)
+
+
+def imported_comparisons(work, arch):
+    values = (LOW, -2147483649, -1, 0, 1, 2147483648, HIGH)
+    pairs = [(x, y) for x in values for y in values]
+    ops = (("==", operator.eq, 0x94, 1), ("!=", operator.ne, 0x95, 0),
+           ("<", operator.lt, 0x9c, 10), (">", operator.gt, 0x9f, 13),
+           ("<=", operator.le, 0x9e, 12), (">=", operator.ge, 0x9d, 11))
+    for op, test, cc, cond in ops:
+        # One left-to-right trace per call, even when the first operand
+        # is the result of a nested call and the second one is a slot.
+        calls = "".join(f"number(1,probe({x},{y}));" for x, y in pairs)
+        source = f"""fn pred(a,b) = int(a {op} b)
+          fn truth(a,b):bool = a {op} b
+          fn reversed(a,b) = int(b {op} a)
+          fn extra(a,b) = int(a {op} b) + 7
+          task {{
+            proc mark(k,v) {{ number(1,k); return v; }}
+            proc probe(x,y) {{
+              var i=0; var total=0;
+              while i<2 {{
+                let k=pred(mark(2,x),mark(3,y));
+                if truth(x,y) {{ total=total+1; }}
+                total=total+k+pred(pred(x,y),y)+reversed(x,y)+extra(x,y);
+                i=i+1;
+              }}
+              return total;
+            }}
+            proc main() {{ {calls} return 0; }}
+          }}"""
+        expected = bytearray()
+        for x, y in pairs:
+            bit = int(test(x, y))
+            expected.extend(b"2323"+str(2*(3*bit+test(bit, y)+test(y, x)+7)).encode())
+        plain, opt = compare(work, arch, source, expected)
+        if arch == "x86_64":
+            direct = bytes.fromhex("48 3b 85 10 00 00 00 0f")+bytes([cc, 192, 15, 182, 192])
+        else:
+            direct = struct.pack("<III", 0xf9400ba1, 0xeb01001f, 0x9a9f07e0 | cond << 12)
+        require(opt.count(direct) >= 3 and direct not in plain, (op, arch, opt.count(direct)))
+
+    # A failing right operand must still run after the left side's output.
+    for left, right, prefix in (("mark(1)", "mark(2)+1", b"12"), ("mark(3)+1", "mark(4)", b"3")):
+        source = f"""fn le(a,b) = int(a<=b)
+          task {{proc mark(k){{number(1,k);return {HIGH};}}
+                proc main(){{number(1,le({left},{right}));return 0;}}}}"""
+        compare(work, arch, source, None, prefix)
+
+
+def predicates(work, arch):
+    values = (LOW, -2147483649, -2147483648, -129, -128, -1, 0, 1, 127, 128, 2147483647, HIGH)
+    pairs = [(x, y) for x in values for y in values]
+    ops = (("==", operator.eq, 0x94), ("!=", operator.ne, 0x95),
+           ("<", operator.lt, 0x9c), (">=", operator.ge, 0x9d),
+           ("<=", operator.le, 0x9e), (">", operator.gt, 0x9f))
+    for i, (symbol, test, cc) in enumerate(ops):
+        bound = (-2147483648, -129, -128, 127, 128, 2147483647)[i]
+        for join, combine, opcode in (("&&", operator.and_, 0x20), ("||", operator.or_, 8)):
+            calls = "".join(f"number(1,f({x},{y}));" for x,y in pairs)
+            src = (f"fn f(x,y) = int(0 <= x <= 127 {join} y {symbol} {bound})\n"
+                   f"task {{proc main(){{{calls}return 0;}}}}")
+            answer = bytes(48+combine(0 <= x <= 127, test(y, bound)) for x,y in pairs)
+            plain, opt = compare(work, arch, src, answer)
+            if arch == "x86_64":
+                suffix = bytes((15, cc, 0xc1, opcode, 0xc8))
+                require(suffix in opt and suffix not in plain, (symbol, join))
+                form = "48 83 7d 10" if -128 <= bound <= 127 else "48 81 7d 10"
+                require(bytes.fromhex(form) in opt, (symbol, bound))
+
+    # A left operand with a call or branch cannot be shortened. An unsafe
+    # right side must remain behind its guard even inside another merge.
+    guarded = ("fn f(x,y) = int((x == 0 || 24 / x > 0) && 0 <= y <= 128)\n"
+               "task {proc main(){number(1,f(0,128));number(1,f(2,-1));number(1,f(-1,1));return 0;}}")
+    exe = work/"guarded"
+    src = work/"guarded.kn"
+    src.write_text(guarded)
+    subprocess.run([ROOT/"kern-cross","build",src,"--io","--opt","--target",arch,"-o",exe],
+                   check=True, timeout=10)
+    execute([exe], dict(TARGETS)[arch], b"100")
+
+    # Exercise a displacement beyond the signed byte and a negative local.
+    params = ",".join(f"x{i}" for i in range(16))
+    args = ",".join(str(i) for i in range(16))
+    used = " && ".join(f"x{i} == {i}" for i in range(16))
+    src = (f"fn f({params}) = {{ let n=x15; int(n == 15 && {used}) }}\n"
+           f"task {{proc main(){{number(1,f({args}));return 0;}}}}")
+    _, opt = compare(work, arch, src, b"1")
+    if arch == "x86_64":
+        require(bytes.fromhex("48 83 bd 88 00 00 00 00") in opt, "wide displacement")
+
+
+def nested_predicates(work, arch):
+    values = (LOW, -2147483648, -129, -128, -127, -1, 0, 1, 2, 63, 64, 127, 128, 254, 255, HIGH)
+    cases = [(x, y) for x in values for y in values]
+    calls = "".join(f"number(1,f({x},{y}));" for x,y in cases)
+    for low, high in [(-128, -1), (-1, -1), (0, 127), (127, 254),
+                      (-129, -128), (-128, 0), (1, -1), (-1, 2147483647)]:
+        compact = -128 <= low <= 127 and 0 <= high-low <= 127
+        for outside in (False, True):
+            check = f"x < {low} || x > {high}" if outside else f"x >= {low} && x <= {high}"
+            source = (f"fn f(x,y) = int(y != 0 && ({check}))\n"
+                      f"task {{proc main(){{{calls}return 0;}}}}")
+            expected = bytes(48+(y != 0 and ((low <= x <= high) != outside)) for x,y in cases)
+            plain, opt = compare(work, arch, source, expected)
+            if arch == "x86_64":
+                op = bytes((15, 0x97 if outside else 0x96, 0xc1, 0x20, 0xc8))
+                require(op not in plain and (op in opt) == compact, check)
+
+    expr = "x == 0 || (y > 2 && ((x != 1 || y < 64) && (x < -1 || x > 127)))"
+    source = f"fn f(x,y) = int({expr})\ntask {{proc main(){{{calls}return 0;}}}}"
+    expected = bytes(48+(x == 0 or (y > 2 and (x != 1 or y < 64) and not -1 <= x <= 127))
+                     for x,y in cases)
+    plain, opt = compare(work, arch, source, expected)
+    if arch == "x86_64":
+        for opcode in ("48 85 c0 0f 84", "48 85 c0 0f 85"):
+            guard = bytes.fromhex(opcode)
+            require(guard in plain and guard not in opt[176:opt.index(b"\xc9\xc3", 176)], expr)
+
+    # Do not certify a group merely because a safe merge ended the group.
+    # A division inside the RHS must never execute when x == 0.
+    for rhs in ("(24 / x > 0 && y >= 0) || y == -1",
+                "y == 1 || (24 / x > 0 && (y < 2 || y > 7))",
+                "check(x) > 0 && (y == 1 || y == 2)"):
+        helper = "fn check(x) = x\n" if "check" in rhs else ""
+        src = work/"short.kn"
+        src.write_text(helper + f"fn f(x,y) = int(x != 0 && ({rhs}))\n"
+                       "task {proc main(){number(1,f(0,0));number(1,f(2,1));return 0;}}")
+        binary = work/"short"
+        subprocess.run([ROOT/"kern-cross", "build", src, "--io", "--opt", "--target", arch,
+                        "-o", binary], check=True, timeout=10)
+        execute([binary], dict(TARGETS)[arch], b"01")
+
+
+def pure_powers(work, arch):
+    if arch != "x86_64":
+        return
+    idiv = bytes.fromhex("48 99 48 f7 f9")
+    values = (LOW, LOW+1, -33, -17, -16, -15, -1, 0, 1, 15, 16, 17, 33, HIGH)
+    for d in [1, LOW, 3, -17, 2**32+1, *(sign << k for k in range(1, 63) for sign in (1, -1))]:
+        calls = "".join(f"number(1,q({x}));number(1,r({x}));" for x in values)
+        src = f"fn q(x) = x / {d}\nfn r(x) = x % {d}\ntask {{proc main(){{{calls}return 0;}}}}"
+        expected = "".join(str(n) for x in values for n in div(x, d)).encode()
+        plain, opt = compare(work, arch, src, expected)
+        power = abs(d).bit_count() == 1
+        require(plain.count(idiv)-opt.count(idiv) == (2 if power else 0), d)
+
+    for d, code in [(0, b"E31"), (-1, b"E30")]:
+        path = work/"unsafe-divisor.kn"
+        path.write_text(f"fn f(x) = x / {d}\ntask {{proc main(){{return f(0);}}}}")
+        dest = work/"rejected"
+        result = subprocess.run([ROOT/"kern", "build", path, "--io", "--opt", "-o", dest],
+                                capture_output=True, timeout=10)
+        require(result.returncode and code in result.stderr and not dest.exists(), result)
+
+    # The final literal is only part of the right operand.
+    src = ("fn f(x) = x / (5+16)\n"
+           "task {proc main(){number(1,f(-105));return 0;}}")
+    plain, opt = compare(work, arch, src, b"-5")
+    require(idiv in plain and idiv in opt, "compound divisor")
+
+
+def ordered_pairs(work, arch):
+    values = (LOW, -1, 0, 1, 15, 16, 17, 2147483647, 2147483648, HIGH)
+    pairs = [(x, y) for x in values for y in values]
+    for expr, expected, fold in (
+        ("0 <= x <= y <= 16", lambda x,y: 0 <= x <= y <= 16, True),
+        ("0 <= y <= x <= 0", lambda x,y: 0 <= y <= x <= 0, True),
+        ("0 <= x <= y <= 2147483647", lambda x,y: 0 <= x <= y <= 2147483647, True),
+        ("0 <= x <= y <= -1", lambda x,y: False, False),
+        ("0 <= x < y <= 16", lambda x,y: 0 <= x < y <= 16, False),
+        ("-1 <= x <= y <= 16", lambda x,y: -1 <= x <= y <= 16, False),
+        ("0 <= x <= y <= 16 < 18", lambda x,y: 0 <= x <= y <= 16, False),
+    ):
+        calls = "".join(f"number(1,f({x},{y}));" for x,y in pairs)
+        src = f"fn f(x,y) = int({expr})\ntask {{proc main(){{{calls}return 0;}}}}"
+        answer = bytes(48 + expected(x,y) for x,y in pairs)
+        plain, opt = compare(work, arch, src, answer)
+        pattern = bytes.fromhex("0f 96 c0 20 c8 0f b6 c0")
+        require(pattern not in plain and (pattern in opt) == (fold and arch == "x86_64"), expr)
+
+
+def intervals(work, arch):
+    values = (LOW, LOW+1, -2147483649, -2147483648, -2147483647, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 2147483647, 2147483648, HIGH)
+    cases = (
+        ("0 <= x <= 4", True, range(5)), ("1 < x <= 4", True, range(2, 5)),
+        ("1 <= x < 4", True, range(1, 4)), ("1 < x < 4", True, range(2, 4)),
+        ("4 <= x <= 4", True, (4,)), ("0 <= x <= 2147483647", True, range(2**31)),
+        ("4 < x <= 4", False, ()), ("2147483647 < x <= 2147483647", False, ()),
+        ("0 <= x < 2147483648", False, range(2**31)), ("4 >= x > 1", False, range(2, 5)),
+        ("1 <= x > 4", False, range(5, HIGH+1)), ("1 < x <= 4 < 5", False, range(2, 5)),
+        ("-2147483648 <= x <= -1", True, range(-2**31, 0)),
+        ("-2 <= x < 2", True, range(-2, 2)), ("-2 <= x <= 2147483647", False, range(-2, 2**31)),
+    )
+    for expr, folded, accepted in cases:
+        calls = "".join(f"number(1,f({x}));" for x in values)
+        src = f"fn f(x) = int({expr})\ntask {{proc main(){{{calls}return 0;}}}}"
+        answer = bytes(48 + (x in accepted) for x in values)
+        plain, opt = compare(work, arch, src, answer)
+        if arch == "x86_64":
+            pattern = bytes.fromhex("0f 96 c0 0f b6 c0")
+            require(pattern not in plain and (pattern in opt) == folded, expr)
 
 
 def scalar_globals(work, arch):
@@ -801,12 +1063,16 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         replay_model(work, "Optimized", {
-            "propext, Classical.choice, Quot.sound":"frameTag indexGuard globalSlot",
-            "propext, Quot.sound":"deferredIndex immediate branch19 branch14 independent maskRemainder signedMask sliceSlot sliceConstant",
+            "propext, Classical.choice, Quot.sound":"frameTag indexGuard globalSlot interval orderedPair outsideInterval importedFlags",
+            "propext, Quot.sound":"predicateMerge nestedPredicate deferredIndex immediate branch19 branch14 independent maskRemainder signedMask sliceSlot sliceConstant",
             "propext":"double pairedShift sliceArguments", "":"invert",
+        })
+        replay_model(work, "ShortCircuit", {
+            "propext, Quot.sound": "evaluatedPrefix target", "": "literal",
         })
         options(work)
         for arch, _ in TARGETS:
-            for test in (scalar_globals, strided_orders, deferred_indices, paired_comparisons, slice_arguments, adapters, remainders, byte_stores, immediates, masked_shift, indices, encodings, registers, far):
+            short_circuit(work, arch)
+            for test in (imported_comparisons, predicates, nested_predicates, pure_powers, ordered_pairs, intervals, scalar_globals, strided_orders, deferred_indices, paired_comparisons, slice_arguments, adapters, remainders, byte_stores, immediates, masked_shift, indices, encodings, registers, far):
                 test(work, arch)
                 print(arch, test.__name__, "passed")

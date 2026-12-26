@@ -1,0 +1,7 @@
+  # Byte offsets point to the key length word in the immutable input.
+  words md_id_offset[65536];
+  words md_id_slot[16384];
+  words md_id_length[16384];
+  words md_id_touched[8192];
+  var md_id_count;
+  var md_id_next;

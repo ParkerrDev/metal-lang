@@ -1,0 +1,40 @@
+task {
+  buf packet[20];
+  buf output[24];
+  words ann_ids[16];
+  words ann_size[2];
+  var ann_current;
+  var ann_kind;
+  var ann_said;
+  var ann_at;
+  var ann_done;
+  var ann_sealed;
+  include "rune/a11y/announcement.kn"
+  proc main() {
+    ann_reset();
+    var i_=0;
+    while i_<100000 {
+      var got_=0;
+      while got_<20 {
+        let n_=read(0,packet,got_,20-got_);
+        if n_==0 { if got_==0 { return 0; } return 2; }
+        got_=got_+n_;
+      }
+      let op_=load32(packet,0); let now_=load32(packet,16);
+      var result_=0;
+      if op_==0 { ann_reset(); }
+      if op_==1 { result_=ann_say(load32(packet,4),load32(packet,8),load32(packet,12),now_); }
+      if op_==2 { ann_done=1; }
+      if op_==3 { ann_sealed=1; }
+      if op_==4 { result_=ann_advance(now_); }
+      if op_==5 { result_=ann_next(load32(packet,4),now_); }
+      if op_==6 { ann_said=load32(packet,4); }
+      store32(output,0,ann_current); store32(output,4,ann_kind);
+      store32(output,8,ann_said); store32(output,12,ann_marker());
+      store32(output,16,ann_recent(now_)); store32(output,20,result_);
+      write(1,output,0,24);
+      i_=i_+1;
+    }
+    return 3;
+  }
+}

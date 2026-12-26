@@ -1,0 +1,5 @@
+  buf md_language[65536];
+  var md_language_n;
+  var md_closed;
+  buf md_tag[7];
+  buf md_tag_name[7];

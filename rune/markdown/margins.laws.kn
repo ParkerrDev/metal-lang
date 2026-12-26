@@ -1,0 +1,17 @@
+law neutral(slot_) = {
+  let v = main(0,slot_,0,0,0);
+  0<=v<=2048 && v%64==0
+}
+
+law first(kind_,below_,above_) = main(1,0,kind_,below_,above_)==0
+
+law ordinary(prior_,kind_,below_,above_) =
+  prior_==0 || (prior_>=2 && prior_<=5) ||
+    main(1,prior_,kind_,below_,above_)==max(below_,above_)
+
+law heading(prior_,kind_,below_,above_) =
+  prior_<2 || prior_>5 || kind_<1 || kind_>11 ||
+    main(1,prior_,kind_,below_,above_)==
+      if (kind_>=2 && kind_<=6) || kind_==11 { max(below_,above_) } else { below_ }
+
+law container(a,b) = main(2,0,0,a,b)==max(a,b)

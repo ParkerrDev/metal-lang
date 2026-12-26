@@ -1,0 +1,7 @@
+  buf md_selected[65536];
+  words md_top_row[1024];
+  words md_top_size[1024];
+  var md_sample_rows;
+  var md_sample_cols;
+  var md_sample_head;
+  var md_sample_next;

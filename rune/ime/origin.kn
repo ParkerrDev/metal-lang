@@ -1,0 +1,13 @@
+# The caller checks UTF-8 and CRLF boundaries, and snaps the right
+# edge of a previous window before asking whether to retain it.
+fn ime_origin(n,a,b,budget,prev,end) =
+  if 0 <= a <= b <= n && budget >= b-a {
+    let slack = budget-(b-a);
+    let margin = min(budget/8,slack/4);
+    if 0 <= prev <= a && b <= end <= n && end-prev <= budget &&
+       (prev == 0 || a-prev >= margin) && (end == n || end-b >= margin) {
+      prev
+    } else {
+      if n <= budget { 0 } else { max(0,a-slack/2) }
+    }
+  } else { -1 }

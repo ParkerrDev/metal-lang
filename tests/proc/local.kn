@@ -1,0 +1,35 @@
+task {
+  buf path[128];
+  words events[1];
+  proc absent(n) {
+    try let fd=localconnect(path,n) else { return errno(); }
+    try close(fd) else { return 72; }
+    return 0;
+  }
+  proc main() {
+    try let n=arg(1,path) else { return 64; }
+    var size=n;
+    if argc()==3 {
+      try let mode=arg(2,path) else { return 65; }
+      if mode==1 { size=129; }
+      if mode==2 { size= -1; }
+      if mode==3 { path[1]=0; size=3; }
+    }
+    if argc()==4 {
+      var i=0;
+      while i<128 {
+        if absent(n)!=2 { return 71; }
+        i=i+1;
+      }
+      return 0;
+    }
+    try let fd=localconnect(path,size) else { return errno(); }
+    events[0]=fd;
+    try let ready=waitfds(events,1,0,2000) else { return 66; }
+    if ready!=1 { return 67; }
+    try let got=read(fd,path,0,128) else { return 68; }
+    try write(fd,path,0,got) else { return 69; }
+    try close(fd) else { return 70; }
+    return 0;
+  }
+}

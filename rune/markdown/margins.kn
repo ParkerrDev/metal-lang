@@ -1,0 +1,23 @@
+# Margin classes 1 to 11 are paragraph, h1 to h4, image, code, table,
+# list, quote and rule. Higher levels share h4. Values use 64ths.
+fn md_neutral_top(kind_) =
+  if kind_<=1 { 0 } else { if kind_<=5 { md_top(kind_-1) }
+  else { if kind_==6 { 24 } else { if kind_<=8 { 12 }
+  else { if kind_==9 { 8 } else { if kind_==10 { 16 } else { 32 } } } } } }
+
+fn md_neutral_bottom(kind_) =
+  if kind_<=1 || kind_==9 { 12 } else { if kind_<=5 { md_bottom(kind_-1) }
+  else { if kind_<=7 { 24 } else { if kind_<=10 { 16 } else { 32 } } } }
+
+fn md_margin_default(slot_) = {
+  let kind_ = min(21,max(0,slot_))/2+1;
+  64*(if slot_%2==0 { md_neutral_top(kind_) } else { md_neutral_bottom(kind_) })
+}
+
+# A heading controls the entire gap before ordinary blocks. Another
+# heading, an image or a rule always keeps the larger adjacent edge.
+fn md_sibling_gap(prior_,kind_,below_,above_) =
+  if prior_==0 { 0 }
+  else { if prior_>=2 && prior_<=5 && (kind_==1 || (kind_>=7 && kind_!=11)) { below_ }
+         else { max(below_,above_) } }
+fn md_margin_max(a,b) = max(a,b)

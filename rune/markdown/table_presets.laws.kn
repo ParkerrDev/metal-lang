@@ -1,0 +1,20 @@
+law packed(dark_,slot_) = {
+  let color_ = main(0,dark_,slot_);
+  0<=color_<=4294967295 && ((0<=slot_<=5) == (color_>0))
+}
+
+law outline(edge_,color_) = {
+  let next_ = main(2,edge_,color_);
+  if edge_<0 || color_<0 || color_>4294967295 { next_==0-1 }
+  else { next_==color_+1 }
+}
+
+law flags(mask_) = {
+  let next_ = main(1,mask_,0);
+  if mask_<0 || mask_>=8192 { next_==0 }
+  else {
+    0<=next_<8192 && next_%128==mask_%128 &&
+    next_/128%2==0 && next_/512%2==1 &&
+    next_/256%2==mask_/256%2 && next_/1024==mask_/1024
+  }
+}

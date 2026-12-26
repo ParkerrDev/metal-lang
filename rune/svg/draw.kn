@@ -1,0 +1,23 @@
+  proc svg_draw(start_, end_) {
+    svg_begin(start_, end_);
+    var px = f32(0);
+    var py = f32(0);
+    var c = svg_next();
+    while c > 0 {
+      if c == 65 { sv_arc(px, py); } else {
+        if c == 67 {
+          sv_emit(c, svg_args[0], svg_args[1], svg_args[2], svg_args[3], sv_x, sv_y);
+        } else {
+          if c == 81 {
+            let k = f32(2) / f32(3);
+            sv_emit(67, px + k * (svg_args[0] - px), py + k * (svg_args[1] - py),
+                    sv_x + k * (svg_args[0] - sv_x), sv_y + k * (svg_args[1] - sv_y), sv_x, sv_y);
+          } else { sv_vertex(c); }
+        }
+      }
+      px = sv_x;
+      py = sv_y;
+      c = svg_next();
+    }
+    return c;
+  }

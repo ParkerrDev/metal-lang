@@ -1,0 +1,12 @@
+  # Straight segments for small monochrome outlines.
+  words aa_top[32];
+  words aa_end[32];
+  words aa_x[32];
+  words aa_step[32];
+  words aa_inv[32];
+  words aa_dir[32];
+  words aa_order[32];
+  var aa_count;
+  words aa_hx[6];
+  words aa_hy[6];
+  words aa_ink:f32[81];

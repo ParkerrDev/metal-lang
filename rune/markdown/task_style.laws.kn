@@ -1,0 +1,34 @@
+law placement(base_,indent_,size_,left_) = {
+  let lead_ = main(0,base_,indent_,size_,left_);
+  let gap_ = main(1,base_,indent_,size_,left_);
+  0<=lead_<=65536 && 0<=gap_<=65536
+}
+
+law automatic(base_,indent_,size_) = {
+  let lead_ = main(0,base_,indent_,size_,0);
+  let gap_ = main(1,base_,indent_,size_,0);
+  gap_==512 && (indent_<0 || indent_>65536 || size_<0 || size_>65536 ||
+    lead_+gap_+size_==max(indent_,size_+512))
+}
+
+law pinned(base_,size_,left_) = {
+  let lead_ = main(0,base_,base_,size_,left_);
+  let gap_ = main(1,base_,base_,size_,left_);
+  base_<0 || base_>65536 || left_<1 || left_>65536 || size_<0 || size_>65536 ||
+    (lead_==left_-1 && lead_+size_+gap_==max(base_,lead_+size_))
+}
+
+law positive_mark(size_,mark_) = {
+  let side_ = main(3,0,0,size_,mark_);
+  1<=side_<=565
+}
+
+law parity(size_,mark_) = {
+  let side_ = main(3,0,0,size_,mark_);
+  size_<256 || size_>65536 || side_%2==((size_+32)/64)%2
+}
+
+law top(size_,offset_) = {
+  let top_ = main(2,0,0,size_,offset_);
+  0<=top_<=655350 && (offset_<1 || offset_>65536 || top_==10*(offset_-1))
+}

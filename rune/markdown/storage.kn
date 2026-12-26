@@ -1,0 +1,11 @@
+  var md_kind;
+  var md_start;
+  var md_stop;
+  var md_indent;
+  var md_opener;
+  var md_level;
+  var md_html_line_start;
+  buf md_html_name[12];
+  var md_bracket_miss;
+  var md_line_from;
+  var md_line_until;

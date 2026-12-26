@@ -1,0 +1,59 @@
+  # Rune TextEdit.ime_text_window on validated UTF-8 in gb_text.
+  # All offsets are bytes. An unavailable window returns -1.
+  proc ime_cont(n, p) {
+    if p < n && gb_text[p] >= 128 && gb_text[p] < 192 { return 1; }
+    return 0;
+  }
+
+  proc ime_split(n,p) {
+    if p > 0 && p < n && gb_text[p-1] == 13 && gb_text[p] == 10 { return 1; }
+    return 0;
+  }
+
+  proc ime_window_end(n, b, start, budget) {
+    var p = n;
+    if budget < n-start { p = start+budget; }
+    if p < b { p = b; }
+    while p > b && ime_cont(n,p) == 1 { p = p-1; }
+    if ime_split(n,p) == 1 {
+      if p > b { return p-1; }
+      if p+1-start <= budget { return p+1; }
+    }
+    return p;
+  }
+
+  proc ime_window(n, a, b, prev, budget, secure, composing) {
+    if secure != 0 || composing != 0 || n < 0 || n > len(gb_text) ||
+       a < 0 || b < a || b > n || budget < b-a ||
+       ime_cont(n,a) == 1 || ime_cont(n,b) == 1 { return -1; }
+    var end = -1;
+    if prev >= 0 && prev <= a && b-prev <= budget && ime_cont(n,prev) == 0 && ime_split(n,prev) == 0 {
+      end = ime_window_end(n,b,prev,budget);
+    }
+    var p = ime_origin(n,a,b,budget,prev,end);
+    while p < a && ime_cont(n,p) == 1 { p = p+1; }
+    if ime_split(n,p) == 1 {
+      if p < a { return p+1; }
+      if b-p+1 <= budget { return p-1; }
+    }
+    return p;
+  }
+
+  # GTK deletion offsets count Unicode scalars from the directed focus.
+  # Refuse partial requests outside the supplied document slice.
+  proc ime_walk(start, end, cursor, delta) {
+    if start < 0 || end > len(gb_text) || cursor < start || cursor > end ||
+       delta < start-cursor || delta > end-cursor { return -1; }
+    var p = cursor;
+    var left = delta;
+    while left < 0 && p > start {
+      p = p-1;
+      if ime_cont(end,p) == 0 { left = left+1; }
+    }
+    while left > 0 && p < end {
+      p = p+1;
+      if ime_cont(end,p) == 0 { left = left-1; }
+    }
+    if left != 0 { return -1; }
+    return p;
+  }

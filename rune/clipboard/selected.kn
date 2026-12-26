@@ -1,0 +1,36 @@
+  # The caller owns the source and destination. Labels use absolute,
+  # ordered UTF-8 byte ranges. resolve(i) fills replacement, returning a
+  # byte count, -1 for label fallback or -2 on failure. Ignore the output
+  # on failure. An empty or secure selection never calls resolve.
+  proc selected_with_pills(size_,anchor_,focus_,secure_,count_) {
+    if secure_==1 { return 0; }
+    var at_=anchor_; var limit_=focus_;
+    if focus_<anchor_ { at_=focus_; limit_=anchor_; }
+    if secure_!=0 || at_<0 || limit_>size_ || size_>len(pc_source) ||
+       count_<0 || count_>len(pc_ranges)/2 { return -2; }
+    if at_==limit_ { return 0; }
+    var written_=0;
+    var i_=0;
+    while i_<count_ && pc_ranges[2*i_]<limit_ {
+      let start_=pc_ranges[2*i_]; let stop_=pc_ranges[2*i_+1];
+      let need_=clip_pill(secure_,at_,limit_,start_,stop_,-1,written_,0);
+      if need_<0 { return -2; }
+      if need_==1 {
+        let reply_=pc_resolve(i_);
+        let end_=clip_pill(secure_,at_,limit_,start_,stop_,reply_,written_,2);
+        if end_<0 || end_>len(pc_output) || reply_>len(pc_replacement) { return -2; }
+        let gap_=start_-at_;
+        copybytes(pc_output,written_,pc_source,at_,gap_);
+        if reply_== -1 {
+          copybytes(pc_output,written_+gap_,pc_source,start_,stop_-start_);
+        } else {
+          copybytes(pc_output,written_+gap_,pc_replacement,0,reply_);
+        }
+        at_=stop_; written_=end_;
+      }
+      i_=i_+1;
+    }
+    if limit_-at_>len(pc_output)-written_ { return -2; }
+    copybytes(pc_output,written_,pc_source,at_,limit_-at_);
+    return written_+limit_-at_;
+  }

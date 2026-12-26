@@ -1,0 +1,2 @@
+  words svg_kernel: f32[193];
+  words svg_temp: f32[163840];

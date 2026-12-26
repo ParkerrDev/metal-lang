@@ -157,35 +157,35 @@ theorem disjoint (t : Table) (i j a b : Nat) (different : i ≠ j)
   · have sep := ordered t (j+1) i (by omega)
     omega
 
-def packetBytes (t : Table) (n aw ah records matrices : Nat) :=
-  40 + aw * ah + 4 + 8 * n + 4 * base t n + 128 * records + 80 * matrices
+def packetBytes (t : Table) (stops n aw ah records matrices : Nat) :=
+  40 + aw * ah + stops + 4 + 8 * n + 4 * base t n + 128 * records + 80 * matrices
 
-def header (t : Table) (i aw ah : Nat) :=
-  40 + aw * ah + 4 + 8 * i + 4 * base t i
+def header (t : Table) (stops i aw ah : Nat) :=
+  40 + aw * ah + stops + 4 + 8 * i + 4 * base t i
 
-theorem stride (t : Table) (i aw ah : Nat) :
-    header t (i+1) aw ah = header t i aw ah + 8 + 4 * (t i).area := by
+theorem stride (t : Table) (stops i aw ah : Nat) :
+    header t stops (i+1) aw ah = header t stops i aw ah + 8 + 4 * (t i).area := by
   simp only [header, base]
   omega
 
 /- Each decoded byte corresponds to a payload byte after its own page
    header and strictly before the following page or the first record. -/
-theorem wireByte (t : Table) (n i aw ah records matrices a : Nat) (hi : i < n)
+theorem wireByte (t : Table) (stops n i aw ah records matrices a : Nat) (hi : i < n)
     (hit : 4 * base t i ≤ a ∧ a < 4 * base t (i+1)) :
-    let wire := 40 + aw * ah + 4 + 8 * (i+1) + a
-    header t i aw ah + 8 ≤ wire ∧ wire < header t (i+1) aw ah ∧
-    wire < packetBytes t n aw ah records matrices - (128 * records + 80 * matrices) := by
+    let wire := 40 + aw * ah + stops + 4 + 8 * (i+1) + a
+    header t stops i aw ah + 8 ≤ wire ∧ wire < header t stops (i+1) aw ah ∧
+    wire < packetBytes t stops n aw ah records matrices - (128 * records + 80 * matrices) := by
   have last := ordered t (i+1) n hi
   simp only [header, packetBytes]
   omega
 
 def inputLimit (q : Profile) :=
-  40 + q.side * q.side + 4 + 8 * q.pages + q.bytes + (128 + 80) * q.records
+  40 + q.side * q.side + 8 + 4 + 8 * q.pages + q.bytes + (128 + 80) * q.records
 
 theorem packet {q : Profile} {t : Table} {n : Nat} (ok : Admitted q t n)
-    (aw ah records matrices : Nat) (w : aw ≤ q.side) (h : ah ≤ q.side)
+    (stops aw ah records matrices : Nat) (s : stops ≤ 8) (w : aw ≤ q.side) (h : ah ≤ q.side)
     (count : records ≤ q.records) (m : matrices ≤ records) :
-    packetBytes t n aw ah records matrices ≤ inputLimit q := by
+    packetBytes t stops n aw ah records matrices ≤ inputLimit q := by
   have glyphs := Nat.mul_le_mul w h
   have pages := ok.count.2
   have total := endpoint ok n (Nat.le_refl _)
@@ -193,14 +193,14 @@ theorem packet {q : Profile} {t : Table} {n : Nat} (ok : Admitted q t n)
   omega
 
 theorem limits :
-    inputLimit .compact = 5308492 ∧ inputLimit .full = 59768956 := by decide
+    inputLimit .compact = 5308500 ∧ inputLimit .full = 59768964 := by decide
 
 theorem tight :
     let compact : Table := fun _ => ⟨512, 512⟩
     let full : Table := fun _ => ⟨1024, 1024⟩
     4 * base compact 4 = Profile.compact.bytes ∧
     4 * base full 10 = Profile.full.bytes ∧
-    packetBytes compact 4 512 512 4096 4096 = inputLimit .compact ∧
-    packetBytes full 10 2048 2048 65536 65536 = inputLimit .full := by decide
+    packetBytes compact 8 4 512 512 4096 4096 = inputLimit .compact ∧
+    packetBytes full 8 10 2048 2048 65536 65536 = inputLimit .full := by decide
 
 end ImagePages

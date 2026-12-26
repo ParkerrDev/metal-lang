@@ -1,0 +1,45 @@
+  # Replacing text at a mounted position edits it in place. Lists and
+  # quotes own child groups that depart when the container changes.
+  # 0 absent, 1 row, 3 text, 4 list, 5 quote.
+  proc md_block_removed(prior_,current_) {
+    if current_==0 { return 1; }
+    if prior_>=4 && prior_!=current_ { return 1; }
+    return 0;
+  }
+
+  # Sample Rune's critical spring without discarding velocity when a
+  # removed block returns or a partly mounted block leaves. The caller
+  # supplies two f32 lanes per state and two output lanes.
+  proc md_block_sample(at_,us_,goal_) {
+    let target_=f32(goal_);
+    var response_=f32(24)/f32(100);
+    if target_>f32(0) { response_=f32(3)/f32(10); }
+    if us_>=1000000 {
+      md_block_value[0]=target_;
+      md_block_value[1]=f32(0);
+    } else {
+      let w_=from_bits32(u64(1086918619))/response_;
+      let t_=f32(f64(us_)/f64(1000000));
+      let e_=md_enter_exp(w_*t_);
+      let d_=md_block_state[at_]-target_;
+      let v_=md_block_state[at_+1]+w_*d_;
+      md_block_value[0]=target_+(d_+v_*t_)*e_;
+      md_block_value[1]=(v_-w_*d_-w_*v_*t_)*e_;
+    }
+    return 0;
+  }
+
+  proc md_block_opacity(at_,us_,goal_) {
+    md_block_sample(at_,us_,goal_);
+    let p_=md_block_value[0];
+    let v_=md_block_value[1];
+    if goal_==0 {
+      if p_*f32(255)<f32(1) { return 0; }
+    } else {
+      let eps_=f32(1)/f32(100000);
+      if p_>=f32(1)-eps_ && v_<=eps_*f32(10) && v_>=-eps_*f32(10) { return -1; }
+      if p_<=f32(1)/f32(1000) { return 0; }
+    }
+    if p_>=f32(1) { return 65535; }
+    return i64(floor64(f64(p_)*f64(65535)+f64(1)/f64(2)));
+  }

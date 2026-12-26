@@ -1,0 +1,26 @@
+  proc main() {
+    var i=0;
+    while i<len(hl_table) {
+      let got=read(0,hl_table,i,len(hl_table)-i);
+      if got<=0 { fail("short table"); }
+      i=i+got;
+    }
+    if hl_checked()==0 { fail("unexpected lexer table"); }
+    while 1==1 {
+      let got=read(0,ar,0,5);
+      if got==0 { return 0; }
+      if got!=5 { fail("short header"); }
+      let n=load32(ar,1);
+      var at=0;
+      while at<n {
+        let chunk=read(0,ar,5+at,n-at);
+        if chunk<=0 { fail("short payload"); }
+        at=at+chunk;
+      }
+      if hl_run(ar[0],5,n)==0 { fail("highlight"); }
+      write(1,hl_mem,10,4);
+      write(1,hl_mem,load32(hl_mem,6),load32(hl_mem,10));
+    }
+    return 0;
+  }
+}

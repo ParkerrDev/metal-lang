@@ -1,0 +1,8 @@
+  # Caller supplies the byte buffer svg_ops.
+  var svg_used;
+  var sv_ox:f64;
+  var sv_oy:f64;
+  var sv_cos:f64;
+  var sv_sin:f64;
+  var sv_rx:f64;
+  var sv_ry:f64;

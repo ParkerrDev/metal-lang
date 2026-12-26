@@ -7,6 +7,71 @@ proc_begin:
     .long .Lpr_wait - proc_begin
     .long .Lpr_clock - proc_begin
     .long .Lpr_getenv - proc_begin
+    .long .Lpr_unix - proc_begin
+    .long .Lpr_tty - proc_begin
+    .long .Lpr_cloexec - proc_begin
+    .long .Lpr_connect - proc_begin
+    .long .Lpr_memoryfile - proc_begin
+    .long .Lpr_sendfd - proc_begin
+    .long .Lpr_recvfds - proc_begin
+    .long .Lpr_pipefds - proc_begin
+
+# pipe2 with O_CLOEXEC. Publish the two descriptors only on success.
+.Lpr_pipefds:
+    cmp x1,#2
+    b.lo .Lpr_invalid
+    mov x9,x0
+    sub sp,sp,#16
+    mov x0,sp
+    mov x1,#0x80000
+    mov x8,#59
+    svc #0
+    cbnz x0,1f
+    ldp w2,w3,[sp]
+    stp x2,x3,[x9]
+1:  add sp,sp,#16
+    ret
+
+# fcntl(fd, F_SETFD, FD_CLOEXEC)
+.Lpr_cloexec:
+    lsr x1, x0, #31
+    cbnz x1, .Lpr_invalid
+    mov x1, #2
+    mov x2, #1
+    mov x8, #25
+    svc #0
+    ret
+
+
+# TIOCGWINSZ returns unsigned rows and columns before pixel dimensions.
+.Lpr_tty:
+    lsr x1, x0, #31
+    cbnz x1, .Lpr_invalid
+    sub sp, sp, #16
+    mov x1, #0x5413
+    mov x2, sp
+    mov x8, #29
+    svc #0
+    cbnz x0, 1f
+    ldr w0, [sp]
+1:  add sp, sp, #16
+    ret
+
+
+# CLOCK_REALTIME seconds. Reserve negative results for errors.
+.Lpr_unix:
+    sub sp, sp, #16
+    mov x0, #0
+    mov x1, sp
+    mov x8, #113
+    svc #0
+    cbnz x0, 1f
+    ldr x0, [sp]
+    tbz x0, #63, 1f
+    mov x0, #-75
+1:  add sp, sp, #16
+    ret
+
 
 .Lpr_invalid:
     mov x0, #-22
@@ -620,4 +685,172 @@ proc_begin:
 .Lpr_path_key:
     .asciz "PATH="
     .balign 4
+# AF_UNIX stream at an absolute pathname. See the x86-64 adapter.
+.Lpr_connect:
+    cmp x2,x1
+    b.hi .Lpr_invalid
+    cmp x2,#107
+    b.hi .Lpr_invalid
+    cbz x2,.Lpr_invalid
+    ldrb w3,[x0]
+    cmp w3,#47
+    b.ne .Lpr_invalid
+    sub sp,sp,#112
+    mov w3,#1
+    strh w3,[sp]
+    add x4,sp,#2
+    mov x5,#0
+1:  ldrb w3,[x0,x5]
+    cbz w3,3f
+    strb w3,[x4,x5]
+    add x5,x5,#1
+    cmp x5,x2
+    b.lo 1b
+    strb wzr,[x4,x5]
+    add x6,x2,#3
+    mov x0,#1
+    mov x1,#0x801
+    movk x1,#8,lsl #16
+    mov x2,#0
+    mov x8,#198
+    svc #0
+    tbnz x0,#63,4f
+    mov x5,x0
+    mov x1,sp
+    mov x2,x6
+    mov x8,#203
+    svc #0
+    tbnz x0,#63,2f
+    mov x0,x5
+    b 4f
+2:  mov x6,x0
+    mov x0,x5
+    mov x8,#57
+    svc #0
+    mov x0,x6
+    b 4f
+3:  mov x0,#-22
+4:  add sp,sp,#112
+    ret
+
+.Lpr_memoryfile:
+    sub sp,sp,#16
+    str xzr,[sp]
+    mov x0,sp
+    mov x1,#1
+    mov x8,#279
+    svc #0
+    add sp,sp,#16
+    ret
+
+# sendmsg with the same layout as the x86-64 adapter.
+.Lpr_sendfd:
+    orr x5,x0,x1
+    lsr x5,x5,#31
+    cbnz x5,.Lpr_invalid
+    cmp x4,x3
+    b.hi .Lpr_invalid
+    cbz x4,.Lpr_invalid
+    cmp x4,#4096
+    b.hi .Lpr_invalid
+    sub sp,sp,#96
+    stp xzr,xzr,[sp]
+    add x5,sp,#56
+    mov x6,#1
+    stp x5,x6,[sp,#16]
+    add x5,sp,#72
+    mov x7,#24
+    stp x5,x7,[sp,#32]
+    stp xzr,x2,[sp,#48]
+    mov x7,#20
+    stp x4,x7,[sp,#64]
+    str w6,[sp,#80]
+    str w6,[sp,#84]
+    str x1,[sp,#88]
+    mov x1,sp
+    mov x2,#0x4000
+    mov x8,#211
+    svc #0
+    add sp,sp,#96
+    ret
+
+# Same msghdr, iovec and ancillary layout as the x86-64 adapter.
+.Lpr_recvfds:
+    lsr x6,x0,#31
+    cbnz x6,.Lpr_invalid
+    cmp x5,#10
+    b.lo .Lpr_invalid
+    str xzr,[x4]
+    cmp x3,x2
+    b.hi .Lpr_invalid
+    cbz x3,.Lpr_invalid
+    sub sp,sp,#1136
+    stp xzr,xzr,[sp]
+    add x5,sp,#56
+    mov x6,#1
+    stp x5,x6,[sp,#16]
+    add x5,sp,#72
+    mov x6,#1040
+    stp x5,x6,[sp,#32]
+    stp xzr,x1,[sp,#48]
+    str x3,[sp,#64]
+    str x4,[sp,#1120]
+    mov x1,sp
+    mov x2,#0x40000000
+    mov x8,#212
+    svc #0
+    tbnz x0,#63,7f
+    ldr x4,[sp,#1120]
+    add x1,sp,#72
+    ldr x2,[sp,#40]
+    add x2,x2,x1
+    mov x3,#0
+1:  add x5,x1,#16
+    cmp x5,x2
+    b.hi 4f
+    ldr x6,[x1]
+    cmp x6,#16
+    b.lo 5f
+    add x6,x6,x1
+    cmp x6,x2
+    b.hi 5f
+    ldp w7,w9,[x1,#8]
+    cmp w7,#1
+    b.ne 3f
+    cmp w9,#1
+    b.ne 3f
+2:  cmp x5,x6
+    b.hs 3f
+    ldr w7,[x5],#4
+    cmp x3,#8
+    b.lo 9f
+    mov w9,#8
+    str w9,[sp,#48]
+    mov x0,x7
+    mov x8,#57
+    svc #0
+    b 2b
+9:  add x3,x3,#1
+    str x7,[x4,x3,lsl #3]
+    b 2b
+3:  add x1,x6,#7
+    and x1,x1,#-8
+    b 1b
+4:  ldr w6,[sp,#48]
+    tst w6,#8
+    b.ne 5f
+    tst w6,#32
+    b.ne 5f
+    str x3,[x4]
+    b 7f
+5:  cbz x3,6f
+    ldr x0,[x4,x3,lsl #3]
+    mov x8,#57
+    svc #0
+    sub x3,x3,#1
+    b 5b
+6:  mov x0,#-90
+7:  add sp,sp,#1136
+    ret
+
 proc_end:

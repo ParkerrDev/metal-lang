@@ -1,0 +1,20 @@
+  var au_origin;
+  var au_line;
+  var au_stop;
+  var au_prev;
+  var au_after_fn;
+  var au_after_dot;
+  var au_depth;
+  var au_doc;
+  var au_quote;
+  var au_width;
+  var au_hashes;
+  var au_next_close;
+  var au_bracket;
+  # At most one checkpoint per 256 bytes, each at a line boundary.
+  buf au_checkpoint[6144];
+  var au_checkpoints;
+  var au_reused;
+  var hl_cached;
+  var hl_cached_n;
+  buf hl_source[131072];

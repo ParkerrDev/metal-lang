@@ -1,0 +1,242 @@
+  proc md_boundary(i) {
+    if i < 256 { return md_edges0[i]; }
+    if i < 512 { return md_edges1[i-256]; }
+    return md_edges2[i-512];
+  }
+
+  # Classes are whitespace (including paragraph edges), punctuation,
+  # and other. The caller validates UTF-8 before looking either way.
+  proc md_class(p) {
+    let c=md_scalar(p);
+    if md_space_char(c) == 1 { return 0; }
+    if c < 128 { return 2-md_punctuation(c); }
+    var lo = 0;
+    var hi = 512+len(md_edges2);
+    while lo < hi {
+      let mid = (lo+hi)/2;
+      if md_boundary(mid) <= c { lo = mid+1; }
+      else { hi = mid; }
+    }
+    return 2-lo%2;
+  }
+
+  proc md_match(kind) {
+    var i = md_open_count;
+    # pulldown-cmark shares one failed-search bound across tilde widths.
+    var bound = kind;
+    if kind >= 12 { bound = 12; }
+    while i > md_lower[bound] && i > md_link_floor {
+      i = i-1;
+      if md_pair(md_openers[i].kind,kind) == 1 {
+        # Crossing openers become literal. Forget failed searches
+        # above the new top so a reused slot is always reachable.
+        md_open_count = i;
+        var j = 0;
+        while j < len(md_lower) {
+          if md_lower[j] > i { md_lower[j] = i; }
+          j = j+1;
+        }
+        return i;
+      }
+    }
+    md_lower[bound] = md_open_count;
+    return -1;
+  }
+
+  proc md_consume(kind,right_,stop) {
+    var right = right_;
+    while right < stop {
+      let slot = md_match(kind);
+      if slot < 0 { return right; }
+      if kind >= 12 {
+        # The active task box owns a virtual opener. Consume its
+        # closing tilde without striking the body.
+        if md_openers[slot].count == 0 { md_style[right] = 9; }
+        else {
+          let width = stop-right;
+          md_style[md_openers[slot].start] = 3+2*width;
+          md_style[right] = 4+2*width;
+        }
+        return stop;
+      }
+      let first = md_openers[slot].start;
+      var left = first+md_openers[slot].count;
+      # Consume pairs first, working from the inside out.
+      while left > first && right < stop {
+        var size = 1;
+        if left-first >= 2 && stop-right >= 2 { size = 2; }
+        left = left-size;
+        md_style[left] = size*2-1;
+        md_style[right] = size*2;
+        right = right+size;
+      }
+      if left > first {
+        md_openers[slot].count = left-first;
+        md_open_count = slot+1;
+      }
+    }
+    return right;
+  }
+
+  proc md_delimiter(s,p,e) {
+    let marker = ar[p];
+    let width = md_run(p,e,marker);
+    if marker == 126 && width > 2 { return p+width; }
+    var prev = 0;
+    var next = 0;
+    if p > s {
+      var q = p-1;
+      while q > s && ar[q] >= 128 && ar[q] < 192 { q = q-1; }
+      prev = md_class(q);
+    }
+    if p+width < e { next = md_class(p+width); }
+    var opens = md_flanking(marker,prev,next);
+    var closes = md_flanking(marker,next,prev);
+    var kind = width%3 + 3*opens*closes;
+    if marker == 95 { kind = kind+6; }
+    if marker == 126 {
+      kind = 11+width;
+      if width == 2 {
+        if next != 0 { opens = 1; }
+        if prev == 2 { closes = 1; }
+      }
+      if p > s && ar[p-1] == 126 { closes = 1; }
+    }
+    var right = p-s;
+    let stop = right+width;
+    if closes == 1 { right = md_consume(kind,right,stop); }
+    if opens == 1 && right < stop {
+      md_openers[md_open_count].start = right;
+      md_openers[md_open_count].count = stop-right;
+      md_openers[md_open_count].kind = kind;
+      md_open_count = md_open_count+1;
+    }
+    return p+width;
+  }
+
+  proc md_leave_label(floor_) {
+    md_open_count = md_link_floor;
+    md_link_floor = floor_;
+    var j = 0;
+    while j < len(md_lower) {
+      if md_lower[j] > md_open_count { md_lower[j] = md_open_count; }
+      j = j+1;
+    }
+    return 0;
+  }
+
+  # Produce one style per source byte. Bits 0 and 1 indicate bold and
+  # italic. Bit 3 indicates strike. Delimiters receive discard value 4.
+  # Raw HTML is discarded by default. In text mode bit 4 protects
+  # literal bytes, including entities and escapes, inside outer styles.
+  proc md_emphasis(s,e,active_task) {
+    md_ticks(s,e);
+    if utf8(ar,s,e-s) != e { fail("invalid Markdown UTF-8"); }
+
+    md_link_floor = 0;
+    md_open_count = 0;
+    if active_task == 1 {
+      md_openers[0].kind = 12;
+      md_openers[0].count = 0;
+      md_open_count = 1;
+    }
+    var i = 0;
+    while i < len(md_lower) { md_lower[i] = 0; i = i+1; }
+    i = 0;
+    while i < e-s { md_style[i] = 0; md_image_at[i] = 0; i = i+1; }
+    md_index_links(s,e);
+    # The link stack is dead. Reuse it to record element boundaries
+    # before delimiter events are replaced by display decorations.
+    md_math_active = 0;
+    if findbyte(ar,s,e-s,36) < e || findbyte(ar,s,e-s,92) < e {
+      md_math_active = 1;
+      i = 0;
+      while i < e-s {
+        md_brackets[i] = 0;
+        if md_style[i] == 10 || md_style[i] == 13 { md_brackets[i] = -3; }
+        i = i+1;
+      }
+    }
+    var p = s;
+    var link = 0;
+    var saved_floor = 0;
+    var in_link = 0;
+    var images = 0;
+    while p < e {
+      if link < md_link_count && p == md_links[link].start {
+        in_link = 1;
+        saved_floor = md_link_floor;
+        md_link_floor = md_open_count;
+        if ar[p] == 60 { p = md_links[link].close; }
+        else { p = p+1; }
+      }
+      if link < md_link_count && p == md_links[link].close {
+        md_leave_label(saved_floor);
+        in_link = 0;
+        p = md_links[link].stop;
+        link = link+1;
+      } else {
+        let c = ar[p];
+        let image = md_image_at[p-s];
+        if image > 0 {
+          let k = image-1;
+          md_images[k].floor = md_link_floor;
+          md_link_floor = md_open_count;
+          if images == 0 && in_link == 0 && md_images[k].limit > md_images[k].url {
+            md_images[k].lift = 1;
+          }
+          images = images+1;
+        }
+        if image < 0 {
+          md_leave_label(md_images[0-image-1].floor);
+          images = images-1;
+        }
+        if md_style[p-s] == 10 || md_style[p-s] == 13 {
+          while p < e && (md_style[p-s] == 10 || md_style[p-s] == 13) { p = p+1; }
+        } else {
+          if c == 42 || c == 95 || c == 126 { p = md_delimiter(s,p,e); }
+          else {
+            if c == 96 {
+              let width = md_run(p,e,96);
+              let shut = md_closer(s,p,e);
+              if shut < e {
+                if md_math_active == 1 {
+                  var j = p;
+                  while j < shut+width { md_brackets[j-s] = -3; j = j+1; }
+                }
+                p = shut;
+              }
+              p = p+width;
+            } else { p = p+1+md_escape(p,e); }
+          }
+        }
+      }
+    }
+    var bold = 0;
+    var italic = 0;
+    var strike = 0;
+    i = 0;
+    while i < e-s {
+      let event = md_style[i];
+      if event == 0 || (event == 10 && md_html_as_text == 1) {
+        md_style[i] = md_decoration(bold,italic,strike);
+        if event == 10 { md_style[i] = md_style[i]+16; }
+      }
+      else {
+        if event == 11 && (bold > 0 || italic > 0 || strike > 0) {
+          md_images[md_image_at[i]-1].lift = 0;
+        }
+        if md_math_active == 1 && event <= 8 { md_brackets[i] = event%2-2; }
+        if event == 1 { italic = italic+1; }
+        if event == 2 { italic = italic-1; }
+        if event == 3 { bold = bold+1; }
+        if event == 4 { bold = bold-1; }
+        if event == 5 || event == 7 { strike = strike+1; }
+        if event == 6 || event == 8 { strike = strike-1; }
+        md_style[i] = 4;
+        if event == 3 || event == 4 || event == 7 || event == 8 { i = i+1; md_style[i] = 4; }
+      }
+      i = i+1;
+    }
+    return 0;
+  }

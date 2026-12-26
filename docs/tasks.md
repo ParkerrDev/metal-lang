@@ -372,7 +372,7 @@ The [tests](../tests/dense.py) run random procedures against an [independent int
 ## Rules
 
 * Declare globals first. A `buf` stores bytes or declared records, a `words` array stores numeric values in eight-byte slots and a global `var` stores one numeric value. A [bounded map](#bounded-maps) stores unsigned key and value pairs. Use `words samples:f32[8];` or `var sum:f64;` to specify a floating type. Storage starts at zero. The runtime requests one private anonymous mapping capped at 512 MiB including alignment. The working set depends on touched pages. A successful reservation cannot guarantee future physical memory availability.
-* Procedure calls target earlier declarations only. Parameters are immutable. The final procedure is `main()`. Its signed result must fit the process exit range 0 through 255. A procedure call used as a statement requires an i64 result of zero.
+* Procedure calls target earlier declarations only. Parameters are immutable. The final procedure is `main()`. Its signed result must fit the process exit range 0 through 255. A procedure call used as a statement requires an i64 result of zero. A nonzero result stops a standalone Linux task with `kern: procedure called as a statement returned nonzero` and its configured failure status. Bind the result to a local variable when the caller needs to inspect it.
 * Declare [fieldless enums](language.md#enums-and-exhaustive-matches) before the task. A local `let` or `var` can hold an enum. A `match` expression evaluates its subject once and runs only the selected arm, including any calls that perform I/O. Use an explicit match to convert a result to an integer for output. Task procedure parameters and return values must be numeric.
 * Blocks introduce scope. Initialize each local `var` at its declaration. A deferred `let` needs exactly one assignment on each path to a read. A binding requires a use and cannot shadow another binding. Assignment preserves the type. Conditions require a Boolean. Both short-circuit operators evaluate left to right. A `while` loop may diverge.
 * Checked signed addition, subtraction, negation and multiplication fail on overflow. Comparisons and byte reads return a Boolean and a zero-extended integer respectively. A byte store checks the range 0 through 255. An index is compared as unsigned against its static capacity before memory access. There is no syntax for converting integers to addresses.
@@ -859,7 +859,7 @@ The [slot model](../proofs/Pool.lean) proves that, for modeled executions starti
 
 ## Child processes
 
-A task can start programs and talk to them through pipes. Build with `--io --spawn`. The flag is required for `spawn`, `reap` and `kill`, and an unused or repeated flag fails with E09, as does combining it with `--net`. `waitfds`, `monotonic` and `getenv` need only `--io`. All six require `try` and an [error handler](#procedure-exits). `kill` takes no binding.
+A task can start programs and talk to them through pipes. Build with `--io --spawn`. The flag is required for `localconnect`, `memoryfile`, `sendfd`, `recvfds`, `pipefds`, `spawn`, `reap` and `kill`, and an unused or repeated flag fails with E09, as does combining it with `--net`. `waitfds`, `monotonic`, `unixseconds`, `ttysize`, `cloexec` and `getenv` need only `--io`. All thirteen require `try` and an [error handler](#procedure-exits). `kill` and `cloexec` take no binding.
 
 ```metal
 task {
@@ -885,12 +885,34 @@ This prints `hello`. A real caller reads until end of file and also drains or cl
 
 | Operation | Result |
 | --- | --- |
+| `localconnect(path, n)` | Open a nonblocking local stream at an absolute Linux socket path and return a close-on-exec descriptor. |
+| `memoryfile()` | Create an empty, anonymous, read-write, close-on-exec Linux memory file. |
+| `pipefds(ends)` | Create a blocking pipe with close-on-exec descriptors. Returns zero and writes the read and write ends into the first two words. Close each end after use. |
+| `sendfd(socket, fd, data, n)` | Send one open descriptor and the first 1 to 4096 bytes of a buffer through a Unix socket. Return the byte count. |
+| `recvfds(socket, data, n, rights)` | Receive up to n bytes at offset zero and return the byte count. Use a positive n and at least ten words. Word zero counts up to eight close-on-exec descriptors in subsequent words. Close them after use. Excess rights are closed and fail with EMSGSIZE. |
 | `spawn(spec, n, mode, ids)` | Start the program described by the first `n` bytes of `spec`. Write the PID and the stdin, stdout and stderr pipe descriptors (or -1) to the first four words of `ids`. Return the PID. |
 | `reap(pid, block)` | Wait for the child. Return its exit code, or 256 plus the signal number. With `block` 0, a running child reports error 11. |
 | `kill(pid, signal)` | Send a signal. A negative PID names a process group. 0 and -1 are rejected. |
 | `waitfds(fds, n, writemask, ms)` | Wait up to `ms` milliseconds, or forever with -1, for the first `n` descriptors in a word array. Return a bit mask of the ready ones, 0 on timeout. Bit `i` of `writemask` waits for room to write instead of data. Negative entries are ignored. |
 | `monotonic()` | Nanoseconds on a clock that never goes backward. |
+| `unixseconds()` | Whole seconds since 1970-01-01 UTC. Times before the epoch report error 75. This clock can move backward. Use `monotonic()` for deadlines. |
+| `ttysize(fd)` | Read the Linux terminal size without changing modes. Use `size/65536` for columns and `size%65536` for rows. Either can be zero. A pipe reports error 25. |
+| `cloexec(fd)` | Keep an inherited descriptor open in this task and close it on the next successful exec in a child. Each duplicate has a separate flag. |
 | `getenv(name, n, out)` | Copy the value of the environment variable named by `n` bytes into `out`. Error 2 if unset, 7 if `out` is too small. |
+
+Use `try let fd=localconnect(path,n) else { return errno(); }` for a
+filesystem Unix socket. Supply 1 to 107 bytes without a terminating zero.
+A relative path, embedded zero or invalid length returns EINVAL. A full
+listen queue returns EAGAIN. Wait for readiness before reading. A failed
+write may have sent a prefix, so close the stream on failure unless the
+protocol has its own recovery mechanism. Only connect to a trusted peer.
+
+Use `try let file=memoryfile() else { return errno(); }` and populate
+the file with `write`. A successful `sendfd` gives the peer access to the
+same open file description, including its current offset and write access.
+Only share descriptors explicitly intended for that peer. The sender
+still owns its descriptor and must close it. On a positive short send,
+the peer already has the descriptor. Send remaining bytes with `write`.
 
 The spec holds NUL-terminated fields: the program and its arguments. An empty field starts optional environment edits, `KEY=VALUE` to set and `KEY` to remove. A second empty field starts an optional working directory. A program without a slash is found through the `PATH` of the child's environment. The mode chooses each stream: 0 for a pipe, 1 for `/dev/null` and 2 to inherit, in bits 0 to 1 for stdin, 2 to 3 for stdout and 4 to 5 for stderr. Stderr can also be 3 to join stdout. Add 64 for an empty starting environment and 128 for a new process group, so that `kill(0 - pid, 9)` stops the child and everything it started.
 
@@ -905,11 +927,31 @@ The [deadline runner](../examples/spawn.kn) reads a spec from stdin, relays both
 printf '/bin/sh\0-c\0echo out; sleep 9\0' | build/spawn 128 500
 ```
 
-It prints `out`, then reports `timeout` and status 265 on stderr. See the [adapter ABI](../native/task/proc.md) for exact limits and run `make proc-test`. The suite runs on Linux x86-64 and on AArch64 under QEMU.
+It prints `out`, then reports `timeout` and status 265 on stderr. See the [adapter ABI](../native/task/proc.md) for exact limits and run `make proc-test`. The Linux x86-64 and AArch64 adapters share the same modes and error codes. The AArch64 tests run under `qemu-aarch64-static`.
+
+## Linux terminal supervisors
+
+Build a dedicated launcher with `--io --spawn`. The following operations
+use a separate runtime table on x86-64 and AArch64. Each requires `try`.
+Handle errors while the terminal is raw so that every exit path restores
+the saved mode. Keep terminal ownership in a supervisor and run the UI
+in a child if the terminal must recover from renderer failures.
+
+| Operation | Effect |
+| --- | --- |
+| `try let copy=passfd(fd)` | Duplicate a descriptor for inheritance across exec. The result is at least 3. Close it or use `cloexec` after the intended handoff. |
+| `try let fd=ttywatch()` | Block HUP, INT, QUIT, TERM and TSTP in the calling thread and return a nonblocking, close-on-exec signal descriptor. Use once in a dedicated launcher. Closing it leaves those signals blocked until the launcher exits. |
+| `try ttyget(saved)` | Check that standard input and output are terminals with the same device number and save the 36-byte Linux kernel termios record for standard input. |
+| `try ttyset(mode)` | Apply the first 36 bytes to standard input immediately. Use a trusted record derived from `ttyget` and preserve the original for restoration. |
+
+Use `waitfds` before reading the signal descriptor. A 128-byte read
+returns one record with the signal number in its first u32. Children
+started by `spawn` reset their signal mask before exec. See the
+[terminal ABI](../native/task/proc.md#terminal-supervisors).
 
 ## File changes
 
-A task can create, change and remove files. Build with `--io --files`. The flag is required for `create`, `resize`, `rename`, `unlink` and `mkdir`, and an unused or repeated flag fails with E09, as does combining it with `--net`. `seek`, `sync` and `lock` work on descriptors and need only `--io`. All eight require `try` and an [error handler](#procedure-exits). `create` and `seek` bind a result. The others take no binding.
+A task can create, change and remove files and empty directories. Build with `--io --files`. The flag is required for `create`, `resize`, `rename`, `rename_new`, `unlink`, `mkdir` and `rmdir`, and an unused or repeated flag fails with E09, as does combining it with `--net`. `seek`, `sync` and `lock` work on descriptors and need only `--io`. All ten require `try` and an [error handler](#procedure-exits). `create` and `seek` bind a result. The others take no binding.
 
 ```metal
 task {
@@ -937,8 +979,16 @@ This appends one read of standard input to `notes`, creating it with mode 0600 (
 | `lock(fd, how)` | Release (0), share (1) or hold alone (2) an advisory lock on the whole file. Add 4 to report error 11 instead of waiting. |
 | `resize(fd, size)` | Cut or extend the file. |
 | `rename(from, n, to, m)` | Replace `to` with `from` in one step on the same filesystem. |
+| `rename_new(from, n, to, m)` | Atomically move `from` to a new name on the same filesystem. An existing name, even a dangling symlink, gives EEXIST and leaves both names intact. |
 | `unlink(path, n)` | Remove a name that is not a directory. |
 | `mkdir(path, n, perm)` | Make one directory. |
+| `rmdir(path, n)` | Remove one empty directory. A final symlink or regular file is refused. |
+
+To publish a complete file without overwriting a destination, write and
+sync a temporary file in the same directory, close it, call
+`try rename_new(tmp, n, dest, m) else { return errno(); }`, then sync the
+directory. This requires Linux `renameat2` with `RENAME_NOREPLACE`. A
+failure leaves cleanup of the temporary file to the caller.
 
 Paths cannot be empty, contain NUL or exceed 4,095 bytes. Every descriptor is close-on-exec. To replace a file so that a crash leaves either the old or the new contents, write a temporary file in the same directory, sync and close it, rename it over the target and sync the directory. The [save example](../examples/save.kn) does exactly that.
 
@@ -947,7 +997,7 @@ Paths cannot be empty, contain NUL or exceed 4,095 bytes. Every descriptor is cl
 printf 'new text\n' | build/save doc
 ```
 
-See the [adapter ABI](../native/task/files.md) for exact limits and run `make files-test`. The suite runs on Linux x86-64 and on AArch64 under QEMU.
+Linux tasks on x86-64 and AArch64 support all nine operations. See the [adapter ABI](../native/task/files.md) for exact limits. Run `make files-test` on an x86-64 Linux host with `qemu-aarch64-static` to compare both targets with Python's filesystem operations.
 
 ## JSON field selection
 
@@ -1061,7 +1111,7 @@ Any other nested layout, including one with other field names, receives a JSON o
 * `jsonmap(rows,text,cursor,src,start,n)` decodes an object whose members are records, such as a map from names to objects. Each member fills a row, with its name in the first field, which must be text.
 * `jsonwrite(out,at,rows,row,text)` writes the row at `at` and returns the end offset. Fields appear in layout order, only those marked in `present` when the layout has one. Strings are escaped as `serde_json` escapes them.
 
-Decoding follows RFC 8259 as `serde_json` does, including its limit of 127 nested arrays and objects and its rules for surrogates. Errors are 22 for malformed JSON, 28 when the arena or the output is full, 34 for a number too large for binary64, 74 for valid JSON of another shape and 84 for invalid UTF-8 in a string. The text buffer must be distinct from the source and from the output. The record forms require x86-64. AArch64 rejects them with E09.
+Decoding follows RFC 8259 as `serde_json` does, including its limit of 127 nested arrays and objects and its rules for surrogates. Errors are 22 for malformed JSON, 28 when the arena or the output is full, 34 for a number too large for binary64, 74 for valid JSON of another shape and 84 for invalid UTF-8 in a string. The text buffer must be distinct from the source and from the output. The record forms run on x86-64 and AArch64 Linux.
 
 For JSON Lines, find each line feed with `findbyte` and decode the slice before it. The [JSON Lines filter](../examples/jsonl.kn) keeps the events of one kind from a stream of any length:
 
@@ -1290,6 +1340,17 @@ Use `try dirmeta(fd,info) else { return errno(); }` to perform a dot lookup rela
 
 Use `try childmeta(fd,path,offset,n,info) else { return errno(); }` to inspect the same kind of component relative to its open parent. It writes the ten signed words returned by `meta`. It reports the final symlink itself. The path can be borrowed for reading. The words require exclusive write access.
 
+On native Linux, `try let fd=openplain(path,n) else { return errno(); }`
+opens a path for reading with close-on-exec, nonblocking, no controlling
+terminal and no final symlink traversal. Check the file type separately.
+`try filemark(path,n,info) else { return errno(); }` inspects the path
+without following its final symlink. `try fdmark(fd,info) else { return errno(); }`
+inspects an open descriptor. Both need twelve words. They use the ten
+`meta` fields followed by change time in seconds and nanoseconds.
+Use `try let owner=realuid() else { return errno(); }` for the real user ID.
+Compare both marks before and after a bounded read to detect changes.
+These comparisons do not lock the file or restrict intermediate symlinks.
+
 Use `try diskmeta(path,n,follow,info) else { return errno(); }` or
 `try childdisk(fd,path,offset,n,info) else { return errno(); }` to measure
 allocated storage. The destination needs seven signed words. They hold
@@ -1443,6 +1504,25 @@ Use `--opt` once with `--io` to select the optional task backend. A build withou
 ```
 
 The [backend](../src/task_opt.s) writes some results straight to their final registers. It uses short immediates on x86-64, encodes nearby error branches directly on AArch64 and uses shorter frame accesses on both. A wrapping double may share a register with the following word operation. If an indexed operand still needs the previous value of that register, the compiler keeps a temporary.
+
+On x86-64, `--opt` also shortens range checks in pure functions. For example, `24 <= size < 2073` becomes one unsigned comparison of the wrapped difference `size - 24` against 2048. Only the generated instruction wraps. Source subtraction still checks overflow. Both bounds must be signed 32-bit literals, the middle operand must be a frame slot, and the inclusive width must fit a nonnegative signed 32-bit integer. Empty intervals and computed bounds retain the original short-circuit code.
+
+The compiler also recognizes `0 <= x <= y <= limit` when both variables are frame slots and the limit is a nonnegative signed 32-bit literal. It compares the slots and the upper limit as unsigned words. A negative value of either variable fails at least one comparison. Only the two slot reads can run unconditionally. Calls, strict inequalities and additional comparisons keep the original evaluation order.
+
+On x86-64 and AArch64, an optimized task can use a comparison directly
+when it calls a checked pure helper such as `fn within(a,b) = int(a <= b)`.
+The helper can also return a Boolean. The compiler matches the entire
+two-argument function including the operand order and return. This covers
+equality, inequality and the four signed ordering tests. The caller still
+evaluates both arguments once, left to right, and keeps their checks.
+When the second argument is a single frame load the comparison can read
+that slot without pushing either argument. Other expressions keep the
+first value on the private stack until the second finishes. Task procedures
+and helpers with additional work keep their normal call sequence.
+
+In a pure function, the optimized x86-64 backend can combine Boolean results without a branch. For example, in `ready && count > 0` the right side can run unconditionally when `count` is an ordinary frame slot. The compiler checks the complete right operand for a comparison with a signed 32-bit literal or a zero-based inclusive range. It leaves the short branch in place for calls and expressions such as `x != 0 && 24 / x > 0`. The left operand always runs first. Signed byte offsets and constants use short instruction forms when they fit.
+
+On the same target and profile, pure functions share the signed task instructions for division and remainder by literal powers of two. Negative dividends receive a bias before shifting so the quotient rounds toward zero. Division by zero and the possible overflow of the smallest signed integer divided by negative one still require proof.
 
 For a read like `table[base + bytes[i]]`, the unsigned capacity check can also detect signed overflow. The byte lies between 0 and 255. A negative sum or a sum above the signed maximum would have its high bit set, placing it above any table capacity. A store has different timing. In `table[base + bytes[i]] = f()`, arithmetic overflow must trap before `f()` runs, while a destination bounds failure comes after it. The compiler keeps both checks there.
 
@@ -1625,6 +1705,8 @@ For a direct signed index in one of the first six slots, a checked read or store
 After a successful index check, the compiler knows the index is nonnegative and less than the 512 MiB storage limit. Incrementing or decrementing that signed index by one fits. The updated value needs another check before the next access. Without a bound the single-step instruction keeps its overflow branch.
 
 On x86-64, consecutive unsigned right shifts by the same immutable argument can share a count check on one path. The first shift checks the entire 64-bit count, including negative values. For a register source and a count in the frame, `bit(shr(word,n),1u)` can read a single bit directly. See the [guard and invalidation tests](../tests/indices.py).
+
+On x86-64, an optimized task can branch directly on comparison flags in a chain of `&&` or `||` tests. For example, `x != a && x != b && x != c` can share one conversion to a Boolean. A failed comparison skips the remaining operands, including any calls or checked accesses. Mixed comparisons can jump to a shared false or true result. See the [short-circuit model](../proofs/ShortCircuit.lean).
 
 For a single guarded assignment such as `if x<y { y=x+1; }`, the strict comparison ensures a selected increment fits. The compiler can select the original value when the condition is false. A counter update such as `if x<y { hits=hits+1; }` still checks overflow. Both forms evaluate the condition with the usual short-circuit rules. A source breakpoint on the conditional assignment can fire on a false condition because the replacement instructions also write back the unchanged value.
 

@@ -1,0 +1,2 @@
+# Absolute byte intervals into ar. Parent and group reference earlier rows.
+layout MarkdownItem { start:u32, stop:u32, bracket:u32, column:u32, number:i32, parent:i32, group:u16, last:u16, marker:u8, state:u8, block:u8, extra:u8 }

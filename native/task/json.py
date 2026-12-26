@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate native/task/json-x86_64.s from native/task/json.c.
+"""Regenerate both Linux record adapters from native/task/json.c.
 
 The compiler build uses the committed assembly, so building Kern needs no
 C compiler. This script needs clang. It compiles the freestanding C source
-to Intel syntax, keeps only instructions and labels, renames every label
+for both targets, keeps instructions, constants and labels, renames every label
 into a private .Ljs_ namespace, and refuses output that refers to any
 symbol it does not define or that places anything outside the text
 section other than constants, which join the code. The result is copied
@@ -11,7 +11,7 @@ into each program that uses JSON, so it must be position independent and
 free of relocations, which the final check confirms by assembling it
 alone.
 
-    python3 native/task/json.py          # rewrite json-x86_64.s
+    python3 native/task/json.py          # rewrite both assembly files
     python3 native/task/json.py --check  # compare with the committed file
 """
 
@@ -25,6 +25,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = HERE / "json.c"
 TARGET = HERE / "json-x86_64.s"
+ARM_TARGET = HERE / "json-aarch64.s"
 FLAGS = [
     "--target=x86_64-linux-gnu", "-O2", "-S", "-masm=intel", "-fPIC",
     "-fvisibility=hidden", "-ffreestanding", "-fno-builtin",
@@ -71,20 +72,49 @@ json_code_begin:
 """
 
 
-def compile_source():
+ARM_HEAD = """\
+.text
+// JSON values to and from layout records.
+// Rebuild with python3 native/task/json.py.
+// Source native/task/json.c ({version}).
+op_TJSON_RECORD:
+    .long .Ljson_decode - op_TJSON_RECORD
+    .long .Ljson_members - op_TJSON_RECORD
+    .long .Ljson_encode - op_TJSON_RECORD
+.Ljson_decode:
+    mov x2, #0
+    b .Ljson_enter
+.Ljson_members:
+    mov x2, #1
+.Ljson_enter:
+    mov x0, x28
+    add x28, x28, #80
+    b .Ljs_kn_json_decode
+.Ljson_encode:
+    mov x0, x28
+    add x28, x28, #64
+    b .Ljs_kn_json_encode
+"""
+
+
+def compile_source(arm):
+    flags = FLAGS
+    if arm:
+        flags = ["--target=aarch64-linux-gnu", "-mcmodel=tiny", "-ffixed-x18",
+                 *(flag for flag in FLAGS if not flag.startswith(("--target=", "-masm=", "-fcf-protection=")))]
     version = subprocess.run(["clang", "--version"], check=True,
                              capture_output=True, text=True).stdout
     with tempfile.TemporaryDirectory() as tmp:
         out = pathlib.Path(tmp) / "json.s"
-        subprocess.run(["clang", *FLAGS, str(SOURCE), "-o", str(out)],
+        subprocess.run(["clang", *flags, str(SOURCE), "-o", str(out)],
                        check=True)
         return version.splitlines()[0].strip(), out.read_text()
 
 
-def strip(text):
+def strip(text, arm):
     lines = []
     for raw in text.splitlines():
-        line = raw.split("#", 1)[0].rstrip()
+        line = raw.split("//" if arm else "#", 1)[0].rstrip()
         word = line.strip().split(None, 1)[0] if line.strip() else ""
         if not word or word in DROP:
             continue
@@ -93,7 +123,7 @@ def strip(text):
                 continue
             if not line.split()[1].startswith(".rodata"):
                 sys.exit(f"json.py: data outside .text: {line.strip()}")
-            # Constant data joins the code, reached by rip-relative loads.
+            # Constant data joins the code, reached by PC-relative loads.
             lines.append("\t.text")
             continue
         lines.append(line)
@@ -118,12 +148,13 @@ def rename(lines):
     return body
 
 
-def assemble_alone(text):
+def assemble_alone(text, arm):
     with tempfile.TemporaryDirectory() as tmp:
         src = pathlib.Path(tmp) / "alone.s"
         obj = pathlib.Path(tmp) / "alone.o"
         src.write_text(text)
-        subprocess.run(["as", "--64", str(src), "-o", str(obj)], check=True)
+        assembler = ["clang", "--target=aarch64-linux-gnu", "-c"] if arm else ["as", "--64"]
+        subprocess.run([*assembler, str(src), "-o", str(obj)], check=True)
         rel = subprocess.run(["readelf", "-rW", str(obj)], check=True,
                              capture_output=True, text=True,
                              env={"LC_ALL": "C"}).stdout
@@ -137,21 +168,23 @@ def main():
             print("json.py: clang not found, skipped")
             return
         sys.exit("json.py: clang not found")
-    version, text = compile_source()
-    body = rename(strip(text))
-    result = HEAD.format(version=version) + "\n".join(body) + "\njson_code_end:\n"
-    assemble_alone(result)
-    if sys.argv[1:] == ["--check"]:
-        old = TARGET.read_text()
-        if old.splitlines()[3] != result.splitlines()[3]:
-            print("json.py: committed with another clang, skipped")
-            return
-        if old != result:
-            sys.exit("json.py: json-x86_64.s differs from json.c")
-        print("json-x86_64.s matches json.c")
-        return
-    TARGET.write_text(result)
-    print(f"wrote {TARGET.relative_to(HERE.parent.parent)}")
+    for target, header, arm in ((TARGET, HEAD, False), (ARM_TARGET, ARM_HEAD, True)):
+        version, text = compile_source(arm)
+        body = rename(strip(text, arm))
+        end = ".balign 4" if arm else "json_code_end:"
+        result = header.format(version=version) + "\n".join(body) + "\n" + end + "\n"
+        assemble_alone(result, arm)
+        if sys.argv[1:] == ["--check"]:
+            old = target.read_text()
+            if old.splitlines()[3] != result.splitlines()[3]:
+                print(f"{target.name}: committed with another clang, skipped")
+                continue
+            if old != result:
+                sys.exit(f"json.py: {target.name} differs from json.c")
+            print(f"{target.name} matches json.c")
+        else:
+            target.write_text(result)
+            print(f"wrote {target.relative_to(HERE.parent.parent)}")
 
 
 if __name__ == "__main__":

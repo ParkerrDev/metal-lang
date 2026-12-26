@@ -1,0 +1,52 @@
+  proc md_html_space(p, e) {
+    var q = p;
+    while q < e && (ar[q] == 32 || ar[q] == 9 || ar[q] == 10 || ar[q] == 13) { q = q+1; }
+    return q;
+  }
+
+  # A complete standalone tag can start a block but cannot interrupt
+  # a paragraph. Attribute values may contain a quoted greater-than sign.
+  proc md_html_alpha(c) {
+    if (65 <= c && c <= 90) || (97 <= c && c <= 122) { return 1; }
+    return 0;
+  }
+
+  proc md_html_attr(p, e) {
+    let c = ar[p];
+    if md_html_alpha(c) == 0 && c != 95 && c != 58 { return -1; }
+    var q = p + 1;
+    while q < e && (md_html_alpha(ar[q]) == 1 || (48 <= ar[q] && ar[q] <= 57) ||
+          ar[q] == 95 || ar[q] == 58 || ar[q] == 46 || ar[q] == 45) { q = q + 1; }
+    let eq = md_html_space(q, e);
+    if eq == e || ar[eq] != 61 { return q; }
+    let v = md_html_space(eq + 1, e);
+    if v == e { return -1; }
+    if ar[v] == 34 || ar[v] == 39 {
+      let stop = findbyte(ar, v+1, e-v-1, ar[v]);
+      if stop == e { return -1; }
+      return stop + 1;
+    }
+    q = v;
+    while q < e && ar[q] > 32 && ar[q] != 34 && ar[q] != 39 &&
+          ar[q] != 61 && ar[q] != 60 && ar[q] != 62 && ar[q] != 96 { q = q + 1; }
+    if q == v { return -1; }
+    return q;
+  }
+
+  proc md_html_tag(p, e, closing) {
+    var q = p;
+    while q < e {
+      let first = md_html_space(q, e);
+      if closing == 1 && first > q &&
+         (findbyte(ar,q,first-q,10) < first || findbyte(ar,q,first-q,13) < first) { return -1; }
+      if first == e { return -1; }
+      if ar[first] == 62 { return first+1; }
+      if closing == 1 { return -1; }
+      if ar[first] == 47 && first+1 < e && ar[first+1] == 62 { return first+2; }
+      if first == q { return -1; }
+      q = md_html_attr(first, e);
+      if q < 0 { return -1; }
+    }
+    return -1;
+  }
+

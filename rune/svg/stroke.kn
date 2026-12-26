@@ -1,0 +1,317 @@
+  # Maintain disjoint intervals on each sample row. Adjacent round
+  # segments share their caps, so overlapping ink is covered only once.
+  proc ss_span(row, a:f32, b:f32) {
+    var lo = sf_max(a, f32(0));
+    var hi = sf_min(b, f32(sf_stride));
+    if lo >= hi { return 0; }
+    var prev = 0;
+    var j = sf_head[row];
+    while j != 0 && sf_x[j+1] < lo {
+      ss_work = ss_work + 1;
+      if ss_work > 33554432 { fail("stroke scan limit"); }
+      prev = j + 1;
+      j = sf_next[prev];
+    }
+    while j != 0 && sf_x[j] <= hi {
+      lo = sf_min(lo, sf_x[j]);
+      hi = sf_max(hi, sf_x[j+1]);
+      let next_ = sf_next[j+1];
+      sf_next[j] = ss_free;
+      ss_free = j;
+      j = next_;
+    }
+    var k = ss_free;
+    if k == 0 {
+      k = sf_total + 1;
+      sf_total = sf_total + 2;
+      if sf_total >= len(sf_x) { fail("stroke interval capacity"); }
+    } else { ss_free = sf_next[k]; }
+    sf_x[k] = lo;
+    sf_x[k+1] = hi;
+    sf_next[k] = k + 1;
+    sf_next[k+1] = j;
+    sf_dir[k] = 1;
+    sf_dir[k+1] = -1;
+    if prev == 0 { sf_head[row] = k; } else { sf_next[prev] = k; }
+    return 0;
+  }
+
+  # Rune analytic edges start and end on quarter pixel rows.
+  proc ss_snap(v:f32):f32 {
+    return floor32(v * f32(4) + f32(1) / f32(2)) / f32(4);
+  }
+
+  proc ss_half_span(z:f32, r:f32):f32 {
+    let lo = ss_snap(z - r);
+    let hi = ss_snap(z + r);
+    return (hi - lo) / f32(2);
+  }
+
+  # A round segment is the union of its offset strip and two disks.
+  # Intersect both tangent lines and both caps with each sample row.
+  proc ss_capsule(x:f32, y:f32, u:f32, v:f32) {
+    let r = ss_radius;
+    let dx = u - x;
+    let dy = v - y;
+    let length_ = sqrt(dx * dx + dy * dy);
+    var nx = f32(0);
+    var ny = f32(0);
+    if length_ > f32(0) {
+      nx = -dy * r / length_;
+      ny = dx * r / length_;
+    }
+    let ra = ss_half_span(y, r);
+    let rb = ss_half_span(v, r);
+    let ya = ss_snap(y - r) + ra;
+    let yb = ss_snap(v - r) + rb;
+    var j = sf_sample(ss_snap(sf_min(y, v) - r));
+    let stop_ = sf_sample(ss_snap(sf_max(y, v) + r));
+    ss_work = ss_work + stop_ - j;
+    if ss_work > 33554432 { fail("stroke scan limit"); }
+    while j < stop_ {
+      let row = f32(2 * j + 1) / f32(32);
+      let da = (row - ya) * r / ra;
+      let db = (row - yb) * r / rb;
+      var lo = f32(sf_stride);
+      var hi = f32(0);
+      if da * da <= r * r {
+        let w = sqrt(r * r - da * da);
+        lo = x - w;
+        hi = x + w;
+      }
+      if db * db <= r * r {
+        let w = sqrt(r * r - db * db);
+        lo = sf_min(lo, u - w);
+        hi = sf_max(hi, u + w);
+      }
+      if dy != f32(0) {
+        var sign_ = -1;
+        while sign_ <= 1 {
+          let low_ = ss_snap(y + f32(sign_) * ny);
+          let high_ = ss_snap(v + f32(sign_) * ny);
+          var t = -f32(1);
+          if high_ != low_ { t = (row - low_) / (high_ - low_); }
+          if t >= f32(0) && t <= f32(1) {
+            let p = x + f32(sign_) * nx + t * dx;
+            lo = sf_min(lo, p);
+            hi = sf_max(hi, p);
+          }
+          sign_ = sign_ + 2;
+        }
+      }
+      ss_span(j, lo, hi);
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  proc ss_blend(i, a) {
+    pixels[i] = a + (pixels[i] * (255 - a) + 127) / 255;
+    return 0;
+  }
+
+  # One-pixel tent for thin strokes. A short line has a plateau of
+  # length 1 - len, with peak coverage proportional to its length.
+  proc ss_thin(x:f32, y:f32, u:f32, v:f32, curve_) {
+    let dx = u - x;
+    let dy = v - y;
+    let length_ = sqrt(dx * dx + dy * dy);
+    if length_ == f32(0) { return 0; }
+    let half = f32(1) / f32(2);
+    let unit_x = dx / length_;
+    let unit_y = dy / length_;
+    let peak = sf_min(f32(1), length_);
+    var row = i64(floor32(sf_max(f32(0), sf_min(y, v) - f32(2))));
+    let start_ = i64(floor32(sf_max(f32(0), sf_min(x, u) - f32(2))));
+    let right_ = sf_min(f32(sf_stride), sf_max(x, u) + f32(2));
+    let bottom_ = sf_min(f32(sf_stride), sf_max(y, v) + f32(2));
+    let cols = i64(floor32(right_)) + 1 - start_;
+    let rows = i64(floor32(bottom_)) + 1 - row;
+    if cols > 0 && rows > 0 { ss_work = ss_work + cols * rows; }
+    if ss_work > 33554432 { fail("hairline work limit"); }
+    while f32(row) < bottom_ {
+      var col = start_;
+      while f32(col) < right_ {
+        let a = f32(col) + half - x;
+        let b = f32(row) + half - y;
+        let along = unit_x * a + unit_y * b;
+        let across = unit_x * b - unit_y * a;
+        let dist = sf_max(across, -across);
+        var w = sf_min(peak * (f32(1) - dist), half + sf_min(along, length_ - along));
+        if curve_ > 0 {
+          let extra = sf_max(f32(0), sf_max(-along, along - length_));
+          w = f32(1) - sqrt(dist * dist + extra * extra);
+          if (curve_ == 2 && along < f32(0)) || (curve_ == 3 && along > length_) { w = f32(0); }
+        }
+        if w > f32(0) {
+          let ink = i64(floor32(w * f32(ss_alpha) + half));
+          let i = row * sf_stride + col;
+          if curve_ == 0 { ss_blend(i, ink); } else {
+            if ss_curve_mask[i] < ink { ss_curve_mask[i] = ink; }
+          }
+        }
+        col = col + 1;
+      }
+      row = row + 1;
+    }
+    return 0;
+  }
+
+  proc ss_flush_curve() {
+    ss_work = ss_work + sf_stride * sf_stride;
+    if ss_work > 33554432 { fail("hairline work limit"); }
+    var i = 0;
+    while i < sf_stride * sf_stride {
+      if ss_curve_mask[i] > 0 { ss_blend(i, ss_curve_mask[i]); ss_curve_mask[i] = 0; }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc ss_curve(p, x:f32, y:f32, u:f32, v:f32) {
+    let a = sf_axis(p+4, sf_dx);
+    let b = sf_axis(p+8, sf_dy);
+    let c = sf_axis(p+12, sf_dx);
+    let d = sf_axis(p+16, sf_dy);
+    if ss_hair == 1 {
+      # A degenerate quadratic becomes two short hairlines in Rune.
+      let qx = (f32(3) * (a + c) - x - u) / f32(4);
+      let qy = (f32(3) * (b + d) - y - v) / f32(4);
+      let dx = qx - x;
+      let dy = qy - y;
+      let ax = qx - u;
+      let ay = qy - v;
+      let cross_ = dx * ay - dy * ax;
+      let bound = sf_max(dx * dx + dy * dy, (u - x) * (u - x) + (v - y) * (v - y));
+      if cross_ * cross_ * f32(16) <= bound {
+        ss_thin(x, y, qx, qy, 0);
+        return ss_thin(qx, qy, u, v, 0);
+      }
+    }
+    let mx = sf_max(sf_bend(x, a, c), sf_bend(a, c, u));
+    let my = sf_max(sf_bend(y, b, d), sf_bend(b, d, v));
+    var steps_ = -i64(floor32(-sqrt(f32(48) * sf_max(mx, my))));
+    if steps_ > 2048 { fail("stroke subdivision limit"); }
+    if steps_ == 0 { steps_ = 1; }
+    # Short, tightly curved arcs reduce to short line tents. Blending a
+    # full curve tent at every endpoint would darken miniature circles.
+    let compact = sf_max(sf_max(x, u), sf_max(a, c)) - sf_min(sf_min(x, u), sf_min(a, c));
+    let rise = sf_max(sf_max(y, v), sf_max(b, d)) - sf_min(sf_min(y, v), sf_min(b, d));
+    var hair_curve = 1;
+    if ss_hair == 1 && sf_max(compact, rise) < f32(1) {
+      steps_ = 8;
+      hair_curve = 0;
+    }
+    var px = x;
+    var py = y;
+    var i = 1;
+    while i <= steps_ {
+      let t = f32(i) / f32(steps_);
+      let tx = sf_eval(x, a, c, u, t);
+      let ty = sf_eval(y, b, d, v, t);
+      if ss_hair == 1 {
+        var mode = hair_curve;
+        if hair_curve == 1 && i == 1 { mode = 2; }
+        if hair_curve == 1 && i == steps_ { mode = 3; }
+        ss_thin(px, py, tx, ty, mode);
+      } else { ss_capsule(px, py, tx, ty); }
+      px = tx;
+      py = ty;
+      i = i + 1;
+    }
+    if ss_hair == 1 && hair_curve == 1 { return ss_flush_curve(); }
+    return 0;
+  }
+
+  # Rune treats a single upright round line as a rounded rectangle,
+  # including an explicit zero-length line as a dot.
+  proc ss_axis(x:f32, y:f32, u:f32, v:f32) {
+    let half = f32(1) / f32(2);
+    let x0 = sf_min(x, u);
+    let x1 = sf_max(x, u);
+    let y0 = sf_min(y, v);
+    let y1 = sf_max(y, v);
+    var row = 0;
+    while row < sf_stride {
+      let py = f32(row) + half;
+      let dy = sf_max(f32(0), sf_max(y0 - py, py - y1));
+      var col = 0;
+      while col < sf_stride {
+        let px = f32(col) + half;
+        let dx = sf_max(f32(0), sf_max(x0 - px, px - x1));
+        let amount = half + ss_radius - sqrt(dx * dx + dy * dy);
+        let a = sf_max(f32(0), sf_min(f32(1), amount));
+        pixels[row * sf_stride + col] = i64(floor32(f32(255) * a + half));
+        col = col + 1;
+      }
+      row = row + 1;
+    }
+    return 0;
+  }
+
+  proc ss_path() {
+    var x = f32(0);
+    var y = f32(0);
+    var ox = x;
+    var oy = y;
+    var p = 0;
+    while p < svg_used {
+      let verb = load32(svg_ops, p);
+      var u = sf_axis(p+20, sf_dx);
+      var v = sf_axis(p+24, sf_dy);
+      if verb == 77 { ox = u; oy = v; } else {
+        if verb == 67 { ss_curve(p, x, y, u, v); } else {
+          if verb == 90 { u = ox; v = oy; } else {
+            if verb != 76 { fail("invalid stroke command"); }
+          }
+          if ss_hair == 1 { ss_thin(x, y, u, v, 0); } else {
+            if verb != 90 || u != x || v != y { ss_capsule(x, y, u, v); }
+          }
+        }
+      }
+      x = u;
+      y = v;
+      p = p + 28;
+    }
+    return 0;
+  }
+
+  proc svg_stroke(side, view_:f32, width_:f32) {
+    if side < 1 || side > 640 || side * side > len(pixels) { fail("invalid stroke plane"); }
+    if svg_used <= 0 || svg_used > len(svg_ops) || svg_used % 28 != 0 || load32(svg_ops, 0) != 77 {
+      fail("invalid stroke path");
+    }
+    if !isfinite(view_) || view_ <= f32(0) { fail("invalid stroke viewport"); }
+    sf_stride = side;
+    sf_scale = f32(side) / view_;
+    sf_dx = f32(0);
+    sf_dy = f32(0);
+    let stroke_ = width_ * sf_scale;
+    if !isfinite(sf_scale) || sf_scale <= f32(0) || !isfinite(stroke_) || stroke_ <= f32(0) || stroke_ > f32(640) {
+      fail("invalid stroke scale");
+    }
+    ss_radius = stroke_ / f32(2);
+    if svg_used == 56 && load32(svg_ops, 28) == 76 {
+      let x = sf_axis(20, sf_dx);
+      let y = sf_axis(24, sf_dy);
+      let u = sf_axis(48, sf_dx);
+      let v = sf_axis(52, sf_dy);
+      if x == u || y == v { return ss_axis(x, y, u, v); }
+    }
+    sf_color_grid = 0;
+    sf_total = 0;
+    ss_free = 0;
+    ss_work = 0;
+    ss_hair = 0;
+    var i = 0;
+    if stroke_ <= f32(257) / f32(256) {
+      ss_hair = 1;
+      ss_alpha = i64(floor32(sf_min(stroke_, f32(1)) * f32(255) + f32(1) / f32(2)));
+      while i < side * side { pixels[i] = 0; i = i + 1; }
+    } else {
+      while i < side * 16 { sf_head[i] = 0; i = i + 1; }
+    }
+    ss_path();
+    if ss_hair == 0 { sf_resolve(side, 0, 16); }
+    return 0;
+  }

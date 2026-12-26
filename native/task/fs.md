@@ -89,6 +89,24 @@ Narrow fields are zero-extended. The size and inode words preserve all 64
 bits, so a signed interpretation can be negative for a high-bit inode.
 Compare identities using the device pair and all inode bits.
 
+### File marks
+
+The separate `mark_begin` table is emitted on first use. Its four entries
+share the task calling convention and require up to 4,352 stack bytes.
+
+| Index | Arguments | Result |
+| --- | --- | --- |
+| 0 | openplain(base, capacity, length) | Caller-owned read-only descriptor with O_NOFOLLOW, O_NONBLOCK, O_NOCTTY and O_CLOEXEC. |
+| 1 | filemark(base, capacity, length, wordsBase, wordCount) | Metadata from statx with AT_SYMLINK_NOFOLLOW. |
+| 2 | fdmark(fd, wordsBase, wordCount) | Metadata from statx with AT_EMPTY_PATH. |
+| 3 | realuid() | Real Linux user ID. |
+
+The two mark calls require all mask bits in 0x3df and at least twelve
+words. Words 0 through 9 match the table above. Words 10 and 11 give
+stx_ctime seconds and nanoseconds. A failed call leaves the output
+unchanged. Applications should validate the file type and bound reads
+even when the path and descriptor agree.
+
 ### Allocation and identity
 
 `diskmeta` and `childdisk` request mask `0x707` (type, mode, link count,

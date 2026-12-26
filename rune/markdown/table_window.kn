@@ -1,0 +1,10 @@
+# Rune's default overscan extends two viewports above and below.
+# Positions relative to the scroll viewport can be negative. The half
+# point rule belongs to the following body row, including the first.
+fn md_table_before(edge,position,view) =
+  if view < 1 || view > 2147483647 { 0 } else {
+    if edge == 0 { int(position <= 0-2*view) }
+    else { int(position < 3*view) }
+  }
+
+fn md_table_windowed(rows_) = int(rows_ > 32)

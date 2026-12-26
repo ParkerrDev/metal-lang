@@ -1,0 +1,20 @@
+layout MarkdownDelimiter { start:u16, count:u32, kind:u8 }
+
+# A kind retains the original run length modulo three even after a
+# partial match. Each marker has three one-way and three two-way kinds.
+# Kinds 12 and 13 are single and double tildes.
+fn md_pair(a,b) = if b >= 12 { int(a == b) } else { int(a/6 == b/6 && ((a%6 < 3 && b%6 < 3) ||
+                      (a%3+b%3)%3 != 0 || b%3 == 0)) }
+fn md_flanking(marker,prev,next) = int(next != 0 && (prev != 2 || (marker == 42 && next == 2)))
+fn md_decoration(bold,italic,strike) = int(bold > 0) + 2*int(italic > 0) + 8*int(strike > 0)
+
+# Absolute byte offsets. An angle URI uses its label as the target.
+layout MarkdownLink { start:u32, close:u32, url:u32, limit:u32, title_end:u32, stop:u32 }
+fn md_alpha(c) = int((c>=65 && c<=90) || (c>=97 && c<=122))
+fn md_alnum(c) = int(md_alpha(c)==1 || (c>=48 && c<=57))
+fn md_email_char(c) = int(md_alnum(c)==1 || c==33 || (c>=35 && c<=39) || c==42 || c==43 ||
+  (c>=45 && c<=47) || c==61 || c==63 || (c>=94 && c<=96) || (c>=123 && c<=126))
+layout MarkdownReference { slot:u16, start:u32, size:u32, url:u32, limit:u32, title_end:u32 }
+
+# Offsets refer to the unchanged source and the same decoded URL pool as links.
+layout MarkdownImage { start:u32, close:u32, stop:u32, url:u32, limit:u32, title_end:u32, floor:u32, lift:u8 }

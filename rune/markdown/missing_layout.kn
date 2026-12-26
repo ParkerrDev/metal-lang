@@ -1,0 +1,6 @@
+# Rune MissingImage modes: glyph 0, alt text 1, hidden 2.
+# The wrapper survives even when there is no visible content.
+fn md_missing_nodes(mode,amount) =
+  if 0<=mode<=2 && amount>=0 {
+    if amount==0 { 1 } else { 3-mode }
+  } else { -1 }

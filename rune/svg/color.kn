@@ -1,0 +1,156 @@
+  # Render a compiled color document into premultiplied BGRA. Geometry
+  # remains in SVG units until the requested device dimensions are known.
+  proc sc_number(p):f32 {
+    let value = f32(from_bits64(load64(svg_ops, p)));
+    if !isfinite(value) || value < -f32(1048576) || value > f32(1048576) { fail("invalid icon coordinate"); }
+    return value;
+  }
+
+  proc sc_mix(a, b, t:f32) {
+    return i64(floor32(f32(a) + f32(b - a) * t + f32(1) / f32(2)));
+  }
+
+  proc sc_gradient(p, count, x, y) {
+    let ax = sc_number(p);
+    let ay = sc_number(p + 8);
+    let vx = sc_number(p + 16) - ax;
+    let vy = sc_number(p + 24) - ay;
+    let norm = vx * vx + vy * vy;
+    let half = f32(1) / f32(2);
+    let u = (f32(x) + half - sf_dx) / sf_scale - ax;
+    let v = (f32(y) + half - sf_dy) / sf_scale - ay;
+    var k = p + 32;
+    let end_ = k + 12 * count;
+    if norm == f32(0) { return load32(svg_ops, end_ - 4); }
+    let t = (vx * u + vy * v) / norm;
+    var low_ = sc_number(k);
+    var a = load32(svg_ops, k + 8);
+    if t < low_ { return a; }
+    k = k + 12;
+    while k < end_ {
+      let high_ = sc_number(k);
+      let b = load32(svg_ops, k + 8);
+      if t < high_ {
+        let f = (t - low_) / (high_ - low_);
+        let r = sc_mix(a / 65536, b / 65536, f);
+        let g = sc_mix(a / 256 % 256, b / 256 % 256, f);
+        return r * 65536 + g * 256 + sc_mix(a % 256, b % 256, f);
+      }
+      low_ = high_;
+      a = b;
+      k = k + 12;
+    }
+    return a;
+  }
+
+  proc sc_sample(p, step_, fx:f32, fy:f32) {
+    let a = f32(svg_ops[p]);
+    let b = f32(svg_ops[p+4]);
+    let c = f32(svg_ops[p+step_]);
+    let d = f32(svg_ops[p+step_+4]);
+    let top_ = a + fx * (b - a);
+    let bottom_ = c + fx * (d - c);
+    return i64(floor32(top_ + fy * (bottom_ - top_) + f32(1) / f32(2)));
+  }
+
+  proc sc_mask(p, field_side, x, y, out_, alpha) {
+    let half = f32(1) / f32(2);
+    let scale_ = f32(field_side) / sc_number(16);
+    let u = ((f32(x) + half - sf_dx) / sf_scale - sc_number(0)) * scale_ - half;
+    let v = ((f32(y) + half - sf_dy) / sf_scale - sc_number(8)) * scale_ - half;
+    let last_ = f32(field_side - 1);
+    let xx = sf_max(f32(0), sf_min(last_, u));
+    let yy = sf_max(f32(0), sf_min(last_, v));
+    let ix = sf_min(floor32(xx), last_ - f32(1));
+    let iy = sf_min(floor32(yy), last_ - f32(1));
+    let pos = p + 4 * (i64(iy) * field_side + i64(ix));
+    var j = 0;
+    while j < 4 {
+      let channel = sc_sample(pos + j, field_side * 4, xx - ix, yy - iy);
+      svg_color[out_ + j] = (channel * alpha + 127) / 255;
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  proc sc_over(p, rgb_, a) {
+    let rest = 255 - a;
+    var ink = rgb_;
+    var j = 0;
+    while j < 3 {
+      svg_color[p+j] = (ink % 256 * a + 127) / 255 + (svg_color[p+j] * rest + 127) / 255;
+      ink = ink / 256;
+      j = j + 1;
+    }
+    svg_color[p+3] = a + (svg_color[p+3] * rest + 127) / 255;
+    return 0;
+  }
+
+  proc sc_layer(p, w, h, side, field_side) {
+    if svg_used - p < 16 { fail("short color layer"); }
+    let kind_ = load32(svg_ops, p);
+    let rule = load32(svg_ops, p + 4);
+    let ink = load32(svg_ops, p + 8);
+    let n = load32(svg_ops, p + 12);
+    if kind_ > 2 || rule > 1 || ink > 16777215 { fail("invalid color layer"); }
+    var path_ = p + 16;
+    sf_left = f32(0);
+    sf_top = f32(0);
+    sf_right = f32(w);
+    sf_bottom = f32(h);
+    if kind_ == 1 {
+      if ink < 2 || ink > 512 { fail("invalid gradient stops"); }
+      path_ = path_ + 32 + 12 * ink;
+    }
+    if kind_ == 2 {
+      path_ = path_ + 32;
+      if p != 32 || field_side < 2 || field_side > 256 || sc_number(16) != sc_number(24) ||
+          path_ + n + field_side * field_side * 4 != svg_used { fail("invalid mask field"); }
+      sf_left = sf_dx + sf_scale * sc_number(p + 16);
+      sf_top = sf_dy + sf_scale * sc_number(p + 24);
+      sf_right = sf_left + sf_scale * sc_number(p + 32);
+      sf_bottom = sf_top + sf_scale * sc_number(p + 40);
+    }
+    let end_ = path_ + n;
+    svg_fill(path_, end_, side, rule);
+    var y = 0;
+    while y < h {
+      var x = 0;
+      while x < w {
+        let a = pixels[y * side + x];
+        if a > 0 {
+          let dst = 4 * (y * w + x);
+          if kind_ == 2 { sc_mask(end_, field_side, x, y, dst, a); } else {
+            var rgb_ = ink;
+            if kind_ == 1 { rgb_ = sc_gradient(p + 16, ink, x, y); }
+            sc_over(dst, rgb_, a);
+          }
+        }
+        x = x + 1;
+      }
+      y = y + 1;
+    }
+    if kind_ == 2 { return svg_used; }
+    return end_;
+  }
+
+  proc svg_render(w, h, field_side) {
+    if w < 1 || w > 640 || h < 1 || h > 640 || 4 * w * h > len(svg_color) { fail("icon dimensions"); }
+    if svg_used < 48 || svg_used > len(svg_ops) { fail("invalid color document"); }
+    let vw = sc_number(16);
+    let vh = sc_number(24);
+    if vw <= f32(0) || vh <= f32(0) || vw > f32(4096) || vh > f32(4096) { fail("invalid icon viewport"); }
+    sf_scale = sf_min(f32(w) / vw, f32(h) / vh);
+    if !isfinite(sf_scale) { fail("invalid icon scale"); }
+    sf_dx = (f32(w) - vw * sf_scale) / f32(2) - sc_number(0) * sf_scale;
+    sf_dy = (f32(h) - vh * sf_scale) / f32(2) - sc_number(8) * sf_scale;
+    var side = w;
+    if h > w { side = h; }
+    var i = 0;
+    while i < 4 * w * h { svg_color[i] = 0; i = i + 1; }
+    sf_color_grid = 1;
+    var p = 32;
+    while p < svg_used { p = sc_layer(p, w, h, side, field_side); }
+    sf_color_grid = 0;
+    return 0;
+  }

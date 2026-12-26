@@ -1,0 +1,7 @@
+# Rune removes the logical start inset from logical column zero.
+fn md_table_start(column_,flush_,pad_) =
+  if column_==0 && flush_==1 { 0 } else { pad_ }
+
+# Resolve markers before placing spare width or mirroring for RTL.
+fn md_table_align(marker_,enabled_) =
+  if enabled_==1 && 0<=marker_<=2 { marker_ } else { 0 }

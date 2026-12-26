@@ -1,0 +1,92 @@
+  # Rune checks the last line independently of the parser's block end.
+  # A quoted marker or a trailing tab can look closed while still in the body.
+  proc md_last_fence(body,stop,marker,width) {
+    var e=stop;
+    if e>body && ar[e-1]==10 { e=e-1; }
+    var p=e;
+    while p>body && ar[p-1]!=10 { p=p-1; }
+    while p<e && (ar[p]==62 || md_space_char(md_scalar(p))==1) {
+      p=p+1;
+      while p<e && ar[p]>=128 && ar[p]<192 { p=p+1; }
+    }
+    let n=md_run(p,e,marker);
+    if n<width { return 0; }
+    p=p+n;
+    while p<e {
+      if md_space_char(md_scalar(p))==0 { return 0; }
+      p=p+1;
+      while p<e && ar[p]>=128 && ar[p]<192 { p=p+1; }
+    }
+    return 1;
+  }
+
+  # Decode before splitting. An entity may supply a comma or Unicode
+  # space, and a quoted ampersand must not start a second expansion.
+  proc md_info_bytes(start,body) {
+    var p=start;
+    while p<body && (ar[p]==32 || ar[p]==9 || ar[p]==11 || ar[p]==12) { p=p+1; }
+    var n=0;
+    while p<body && ar[p]!=10 {
+      var used=0;
+      if ar[p]==38 { used=md_entity(p,body); }
+      if used>0 {
+        if n+md_expansion_n>len(md_language) { fail("Markdown fence info too long"); }
+        copybytes(md_language,n,md_expansion,0,md_expansion_n);
+        n=n+md_expansion_n;
+        p=p+used;
+      } else {
+        p=p+md_escape(p,body);
+        if ar[p]!=13 {
+          if n==len(md_language) { fail("Markdown fence info too long"); }
+          md_language[n]=ar[p];
+          n=n+1;
+        }
+        p=p+1;
+      }
+    }
+    return n;
+  }
+
+  proc md_info_word(n) {
+    var p=0;
+    while p<n {
+      let start=p;
+      var c=md_language[p];
+      p=p+1;
+      if c>=192 {
+        if c>=240 { c=c%8; }
+        else { if c>=224 { c=c%16; } else { c=c%32; } }
+        while p<n && md_language[p]>=128 && md_language[p]<192 {
+          c=c*64+md_language[p]%64;
+          p=p+1;
+        }
+      }
+      if c==44 || md_space_char(c)==1 { return start; }
+    }
+    return n;
+  }
+
+  # A signed, one-based opener distinguishes an unclosed fence from
+  # indented code without retaining the entire opening line per list row.
+  proc md_fence_info(opener,body,stop) {
+    md_language_n=0;
+    md_closed=1;
+    if opener==0 { return 0; }
+    var p=opener-1;
+    if opener<0 { p=0-opener-1; }
+    let width=md_run(p,body,ar[p]);
+    if opener<0 { md_closed=md_last_fence(body,stop,ar[p],width); }
+    md_language_n=md_info_word(md_info_bytes(p+width,body));
+    if md_language_n>7 { return 0; }
+    var i=0;
+    while i<md_language_n {
+      var b=md_language[i];
+      if b>=65 && b<=90 { b=b+32; }
+      md_tag[i]=b;
+      i=i+1;
+    }
+    if i==4 && cmpbytes(md_tag,0,md_tag_name,0,put(md_tag_name,0,"diff"))==0 { return 1; }
+    if i==5 && cmpbytes(md_tag,0,md_tag_name,0,put(md_tag_name,0,"patch"))==0 { return 1; }
+    if i==7 && cmpbytes(md_tag,0,md_tag_name,0,put(md_tag_name,0,"mermaid"))==0 { return 2; }
+    return 0;
+  }

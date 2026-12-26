@@ -1,7 +1,7 @@
 .PHONY: all solver clean
 all: metal
 
-COMPILER_SOURCES := $(wildcard src/*.s) src/crc.inc native/task/runtime.s native/task/float-x86_64.s native/task/workers-x86_64.s native/task/pool-x86_64.s native/task/io-x86_64.s native/task/fs-x86_64.s native/task/proc-x86_64.s native/task/files-x86_64.s native/task/json-x86_64.s native/aarch64/ops.inc
+COMPILER_SOURCES := $(wildcard src/*.s) src/crc.inc native/task/runtime.s native/task/float-x86_64.s native/task/workers-x86_64.s native/task/pool-x86_64.s native/task/io-x86_64.s native/task/fs-x86_64.s native/task/proc-x86_64.s native/task/tty-x86_64.s native/task/mark-x86_64.s native/task/files-x86_64.s native/task/json-x86_64.s native/aarch64/ops.inc
 
 COMPILER_SOURCES += src/dense.inc native/task/dense.s src/wasm_ops.inc native/task/codecs-x86_64.s native/task/json-spans-x86_64.s native/task/json-compact-x86_64.s
 
@@ -439,7 +439,7 @@ proof-controls:
 .PHONY: cross cross-test
 cross: metal-cross
 
-build/arm-templates.bin: native/aarch64/templates.s native/task/arm.s native/task/codecs-aarch64.s native/task/json-spans-aarch64.s native/task/json-compact-aarch64.s native/task/float-aarch64.s native/task/workers-aarch64.s native/task/pool-aarch64.s native/task/io-aarch64.s native/task/fs-aarch64.s native/task/proc-aarch64.s native/aarch64/ops.inc
+build/arm-templates.bin: native/aarch64/templates.s native/task/arm.s native/task/codecs-aarch64.s native/task/json-spans-aarch64.s native/task/json-compact-aarch64.s native/task/float-aarch64.s native/task/workers-aarch64.s native/task/pool-aarch64.s native/task/io-aarch64.s native/task/fs-aarch64.s native/task/files-aarch64.s native/task/proc-aarch64.s native/task/tty-aarch64.s native/task/mark-aarch64.s native/task/json-aarch64.s native/aarch64/ops.inc
 	mkdir -p build
 	clang --target=aarch64-linux-gnu -c $< -o build/arm-templates.o
 	LC_ALL=C readelf -rW build/arm-templates.o | grep -Fxq 'There are no relocations in this file.'
@@ -518,6 +518,16 @@ pq-controls: kern
 	./kern build examples/clamp.kn --laws examples/laws.kn -o build/pq-example
 	python3 evaluation/pq/check.py --vectors --artifact build/pq-example
 
+.PHONY: lens lens-test
+lens: build/metallang-lens
+
+build/metallang-lens: utilities/lens.kn metallang
+	mkdir -p build
+	./metallang build $< --io --spawn --no-solver -o $@
+
+lens-test: build/metallang-lens
+	python3 tests/lens.py $<
+
 .PHONY: lgrep task-test grep-test grep-catalog
 lgrep: build/lgrep
 
@@ -550,10 +560,12 @@ float-text-test: kern kern-cross
 proc-test: kern kern-cross
 	python3 -B tests/task_proc.py
 	python3 -B tests/task_proc.py --arm
+	python3 -B tests/localconnect.py
 
 .PHONY: files-test
 files-test: kern kern-cross
 	python3 -B tests/task_files.py
+	python3 -B tests/task_files.py --arm
 
 .PHONY: json-test
 json-test: kern kern-cross
@@ -562,6 +574,7 @@ json-test: kern kern-cross
 	python3 -B tests/json_objects.py
 	python3 -B native/task/json.py --check
 	python3 -B tests/task_json.py
+	python3 -B tests/task_json.py --arm
 
 grep-test: build/lgrep build/lgrep.arm
 	python3 tests/lgrep.py build/lgrep --full

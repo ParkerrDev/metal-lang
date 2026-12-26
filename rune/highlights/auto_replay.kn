@@ -1,0 +1,50 @@
+  proc main() {
+    var p=0;
+    while p<len(hl_table) {
+      let got=read(0,hl_table,p,len(hl_table)-p);
+      if got<=0 { fail("missing table"); }
+      p=p+got;
+    }
+    if hl_checked()==0 { fail("wrong table"); }
+    # Mode 0 checks the oracle. Modes 1 and 2 compare retained state with
+    # a cold scan as the source moves between two arena offsets.
+    if read(0,ar,0,1)!=1 { fail("missing mode"); }
+    let mode=ar[0];
+    var base_=0;
+    while 1==1 {
+      if mode>0 { base_=19-base_; }
+      if mode==2 { hl_cached=0; }
+      if read(0,ar,0,1)==0 { return 0; }
+      md_language_n=ar[0];
+      if read(0,md_language,0,md_language_n)!=md_language_n { fail("short tag"); }
+      if read(0,ar,0,4)!=4 { fail("short header"); }
+      let n=load32(ar,0);
+      if n>131072 { fail("oversized block"); }
+      var at=0;
+      while at<n {
+        let got=read(0,ar,base_+at,n-at);
+        if got==0 { fail("short source"); }
+        at=at+got;
+      }
+
+      var left=n;
+      if left>65536 {
+        copybytes(rf,base_,hl_zero,0,65536);
+        left=left-65536;
+      }
+      copybytes(rf,base_+n-left,hl_zero,0,left);
+
+      let lang=au_language();
+      if lang>0 && hl_prepare(lang,base_,n)==0 { fail("highlight"); }
+      if lang==81 { write(1,hl_mem,0,n); }
+      else { write(1,rf,base_,n); }
+      if lang>0 && hl_syntax(base_,n)>32768 { fail("too many styles"); }
+      write(1,rf,base_,n);
+      if mode>0 {
+        store32(ar,0,au_reused);
+        write(1,ar,0,4);
+      }
+    }
+    return 0;
+  }
+}

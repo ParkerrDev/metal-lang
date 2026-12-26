@@ -1,0 +1,15 @@
+  proc main() {
+    var n = 0;
+    var more = 1;
+    while n < len(svg_data) && more == 1 {
+      let got = read(0, svg_data, n, len(svg_data) - n);
+      if got == 0 { more = 0; }
+      n = n + got;
+    }
+    svg_size = 0;
+    let status_ = svg_flatten(0, n);
+    if svg_size > 0 { write(1, svg_lines, 0, svg_size); }
+    if status_ < 0 { return 1; }
+    return 0;
+  }
+}

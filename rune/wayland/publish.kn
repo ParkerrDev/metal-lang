@@ -1,0 +1,32 @@
+  proc wl_copy_slot() {
+    if wl_device_id==0 || wl_objects[wl_device_id]!=1 || kb_focus==0 { return -1; }
+    var i=0;
+    while i<4 {
+      if wl_objects[wl_sources[i]]==0 && wl_busy_source(i)==0 { return i; }
+      i=i+1;
+    }
+    return -1;
+  }
+
+  proc wl_publish(i,n,serial) {
+    if i<0 || i>=4 || n<1 || n>131072 || i!=wl_copy_slot() { return 0; }
+    if wl_sources[i]==0 {
+      wl_sources[i]=wl_next_id;
+      wl_next_id=wl_next_id+1;
+    }
+    let id=wl_sources[i];
+    wl_sizes[i]=n;
+    if wl_one(wl_manager_id,0,id)==0 { return 0; }
+    wl_objects[id]=1;
+    var k=4;
+    while k>0 {
+      let end_=wl_string(8,wl_mime(k));
+      if wl_send(id,0,end_)==0 { return 0; }
+      k=k-1;
+    }
+    store32(wl_out,8,id); store32(wl_out,12,serial);
+    if wl_send(wl_device_id,1,16)==0 || wl_drop_source(wl_owner)==0 { return 0; }
+    wl_owner=id;
+    return 1;
+  }
+

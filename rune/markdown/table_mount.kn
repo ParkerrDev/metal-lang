@@ -1,0 +1,22 @@
+# Rune's neutral table leading is 22.4 points. Snap the total height
+# once, in 64ths of a point. A cell always has at least one line.
+fn md_table_text64(lines_) = (min(2147483647,max(1,lines_))*7168+2)/5
+
+# Rune maps negative and nonfinite binary32 point values to positive zero.
+fn md_table_pts(bits_) = if 0<=bits_<2139095040 { bits_ } else { 0 }
+
+# Cover five viewport heights plus the two boundary rows. Height is
+# in thousandths of a point. The half-point divider always contributes
+# 32 units, even when the minimum leading and padding both round to zero.
+fn md_mount_line(rows_,height_,pad64_,line64_) = {
+  let line_ = min(2147483647,max(0,line64_));
+  let pad_ = min(2147483647,max(0,pad64_));
+  let h_ = min(2147483647,max(0,height_));
+  min(max(0,rows_),max(33,2+h_*8/(25*(line_+32+pad_))))
+}
+
+# The neutral line snaps to 1434/64 points. Round combined vertical
+# padding down to 64ths so fractional padding cannot underfill the pool.
+fn md_mount_padded(rows_,height_,pad64_) = md_mount_line(rows_,height_,pad64_,1434)
+
+fn md_mount_count(rows_,height_) = md_mount_padded(rows_,height_,768)

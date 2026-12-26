@@ -1,0 +1,90 @@
+  proc md_digit(c) {
+    if c>=48 && c<=57 { return c-48; }
+    if c>=65 && c<=70 { return c-55; }
+    if c>=97 && c<=102 { return c-87; }
+    return -1;
+  }
+
+  proc md_numeric(p_,e) {
+    var p=p_;
+    var radix=10;
+    if p<e && (ar[p]==120 || ar[p]==88) { p=p+1; radix=16; }
+    if p==e || e-p>7 || (radix==16 && e-p>6) { return 0; }
+    var c=0;
+    while p<e {
+      let digit_=md_digit(ar[p]);
+      if digit_<0 || digit_>=radix { return 0; }
+      c=c*radix+digit_;
+      p=p+1;
+    }
+    if c==0 || c>1114111 || (c>=55296 && c<=57343) { c=65533; }
+    if c<128 { md_expansion[0]=c; return 1; }
+    if c<2048 {
+      md_expansion[0]=192+c/64;
+      md_expansion[1]=128+c%64;
+      return 2;
+    }
+    if c<65536 {
+      md_expansion[0]=224+c/4096;
+      md_expansion[1]=128+c/64%64;
+      md_expansion[2]=128+c%64;
+      return 3;
+    }
+    md_expansion[0]=240+c/262144;
+    md_expansion[1]=128+c/4096%64;
+    md_expansion[2]=128+c/64%64;
+    md_expansion[3]=128+c%64;
+    return 4;
+  }
+
+  proc md_named(p,n) {
+    if md_names_ready==0 {
+      let size_=md_entity_data();
+      var i=0;
+      var q=0;
+      while i<2125 {
+        md_names_at[i]=q;
+        q=findbyte(md_names,q,size_-q,59)+1;
+        i=i+1;
+      }
+      md_names_at[i]=q;
+      md_names_ready=1;
+    }
+    var lo=0;
+    var hi=2125;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      let a=md_names_at[mid];
+      let b=md_names_at[mid+1]-1;
+      let k=findbyte(md_names,a,b-a,61)-a;
+      var count=k;
+      if n<k { count=n; }
+      var order=cmpbytes(ar,p,md_names,a,count);
+      if order==0 { order=n-k; }
+      if order==0 {
+        var j=a+k+1;
+        var out_n=0;
+        while j<b {
+          md_expansion[out_n]=md_digit(md_names[j])*16+md_digit(md_names[j+1]);
+          out_n=out_n+1;
+          j=j+2;
+        }
+        return out_n;
+      }
+      if order<0 { hi=mid; }
+      else { lo=mid+1; }
+    }
+    return 0;
+  }
+
+  # The caller is positioned at an unescaped ampersand outside code.
+  proc md_entity(p,e) {
+    var bound=e;
+    if bound>p+33 { bound=p+33; }
+    let end=findbyte(ar,p+1,bound-p-1,59);
+    if end==bound || end==p+1 { return 0; }
+    if ar[p+1]==35 { md_expansion_n=md_numeric(p+2,end); }
+    else { md_expansion_n=md_named(p+1,end-p-1); }
+    if md_expansion_n==0 { return 0; }
+    return end+1-p;
+  }

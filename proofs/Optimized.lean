@@ -2,6 +2,64 @@ import Init
 
 namespace Optimized
 
+def flag (b : Bool) : BitVec 8 := if b then 1 else 0
+
+theorem predicateMerge (left right : Bool) :
+    (flag left &&& flag right = flag (if left then right else false)) ∧
+    (flag left ||| flag right = flag (if left then true else right)) := by
+  cases left <;> cases right <;> decide
+
+theorem orderedPair (x y cap : Int)
+    (hx : -(2^63) ≤ x ∧ x < 2^63) (hy : -(2^63) ≤ y ∧ y < 2^63)
+    (bound : 0 ≤ cap ∧ cap < 2^63) :
+    (x % 2^64 ≤ y % 2^64 ∧ y % 2^64 ≤ cap) ↔ (0 ≤ x ∧ x ≤ y ∧ y ≤ cap) := by
+  omega
+
+/- The internal subtraction wraps even when source arithmetic would trap. -/
+theorem interval (x low high : Int)
+    (word : -(2^63) ≤ x ∧ x < 2^63)
+    (bounds : -(2^63) ≤ low ∧ low ≤ high ∧ high < 2^63) :
+    (x - low) % 2^64 ≤ high - low ↔ low ≤ x ∧ x ≤ high := by
+  omega
+
+theorem outsideInterval (x low high : Int)
+    (word : -(2^63) ≤ x ∧ x < 2^63)
+    (bounds : -(2^63) ≤ low ∧ low ≤ high ∧ high < 2^63) :
+    high - low < (x - low) % 2^64 ↔ x < low ∨ high < x := by
+  have inside := interval x low high word bounds
+  omega
+
+/- Only total frame comparisons appear as leaves. A nested right operand
+   preserves the saved left operand and every older stack entry. -/
+inductive Predicate where
+  | test (v : Bool)
+  | both (l r : Predicate)
+  | either (l r : Predicate)
+
+def lazyValue : Predicate → Bool
+  | .test b => b
+  | .both l r => if lazyValue l then lazyValue r else false
+  | .either l r => if lazyValue l then true else lazyValue r
+
+def mergeFlags (op : BitVec 8 → BitVec 8 → BitVec 8) :
+    List (BitVec 8) → List (BitVec 8)
+  | right :: left :: tail => op left right :: tail
+  | _ => []
+
+def executePredicate : Predicate → List (BitVec 8) → List (BitVec 8)
+  | .test b, stack => flag b :: stack
+  | .both l r, stack => mergeFlags (· &&& ·) (executePredicate r (executePredicate l stack))
+  | .either l r, stack => mergeFlags (· ||| ·) (executePredicate r (executePredicate l stack))
+
+theorem nestedPredicate (p : Predicate) (stack : List (BitVec 8)) :
+    executePredicate p stack = flag (lazyValue p) :: stack := by
+  induction p generalizing stack with
+  | test => rfl
+  | both l r hl hr =>
+    simp only [executePredicate, hl, hr, mergeFlags, lazyValue, (predicateMerge _ _).1]
+  | either l r hl hr =>
+    simp only [executePredicate, hl, hr, mergeFlags, lazyValue, (predicateMerge _ _).2]
+
 /- An indexed read checks the capacity immediately after evaluating the index.
    A byte cannot make a signed sum underflow. Above the signed maximum the
    unsigned word still exceeds every valid capacity. -/
@@ -150,4 +208,18 @@ theorem deferredIndex (before after : Int → BitVec 64) (base d : Int) (cap : N
   cases rhs with
   | none => rfl
   | some v => rw [stable (by simp)]
+
+/- CMP computes a wrapping subtraction. Z and the disagreement of sign
+   and overflow determine all six signed conditions on both targets. -/
+theorem importedFlags (a b : BitVec 64) :
+    ((a-b).toInt = 0 ↔ a.toInt = b.toInt) ∧
+    (((a-b).toInt < 0 ↔ ¬ a.ssubOverflow b) ↔ a.toInt < b.toInt) := by
+  have ha := a.le_toInt
+  have hb := b.le_toInt
+  have ua := a.toInt_lt
+  have ub := b.toInt_lt
+  simp only [BitVec.toInt_sub, Int.bmod_def, BitVec.ssubOverflow,
+    Bool.or_eq_true, decide_eq_true_eq]
+  split <;> omega
+
 end Optimized

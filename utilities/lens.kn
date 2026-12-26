@@ -1,0 +1,1579 @@
+# Metal Lang Lens. A terminal call graph and source browser.
+# The index, screen and input state live in this one native task.
+task {
+  # All source and path ranges use half-open byte offsets.
+  buf data[33554432];
+  var used;
+  buf path[4096];
+  buf entry[4096];
+  buf packet[65536];
+  words info[10];
+  words queued[16384];
+  words widths[16384];
+  var pending;
+  words files[4096];
+  var fileCount;
+  var skipped;
+  var listing;
+  words firstImport[4097];
+  words imported[16384];
+  var imports;
+
+  # Symbols start at one. Zero is the missing edge.
+  var count;
+  words sourceFile[65536];
+  words nameAt[65536];
+  words nameSize[65536];
+  words kindAt[65536];
+  words kindSize[65536];
+  words lineNo[65536];
+  words commentAt[65536];
+  words bodyEnd[65536];
+  words heads[65536];
+  words chain[65536];
+  words startEdge[65536];
+  words degree[65536];
+  words callers[65536];
+  words offsets[65536];
+  words edges[262144];
+  words siteAt[262144];
+  words reverse[262144];
+  words seen[65536];
+  var edgeCount;
+  var home;
+  buf token[256];
+
+  # A breadcrumb records both the selected symbol and its sibling rank.
+  words trail[256];
+  words rank[256];
+  var depth;
+  var detail;
+  var pinned;
+  var comparing;
+  var common;
+  var tail;
+  var side;
+  var choice;
+  var scroll;
+  var slide;
+  var finding;
+  buf query[128];
+  var typed;
+  words hits[65536];
+  var found;
+  var pick;
+  var help;
+  var quit;
+  var dirty;
+
+  # A cell is one printable ASCII byte or a drawing glyph, plus its style.
+  var cols;
+  var rows;
+  buf cells[32768];
+  buf styles[32768];
+  buf oldCells[32768];
+  buf oldStyles[32768];
+  var redraw;
+  buf scratch[1024];
+  buf frame[2097152];
+  var filled;
+  buf input[128];
+  buf specbuf[1024];
+  buf reply[512];
+  buf saved[512];
+  var savedSize;
+  words pipes[4];
+  words waiting[1];
+
+  proc low(a,b) { if a<b { return a; } return b; }
+  proc high(a,b) { if a>b { return a; } return b; }
+  proc letter(c) { if (c>=65 && c<=90) || (c>=97 && c<=122) || c==95 { return 1; } return 0; }
+  proc digit(c) { if c>=48 && c<=57 { return 1; } return 0; }
+  proc lower(c) { if c>=65 && c<=90 { return c+32; } return c; }
+  proc blank(c) { if c==32 || c==9 || c==13 || c==10 { return 1; } return 0; }
+
+  # Walk directories without following symlinks. Ignore generated trees.
+  proc queuePath(n) {
+    if pending>=len(queued) || used+n+1>=len(data) { fail("lens: too many paths"); }
+    queued[pending]=used;
+    widths[pending]=n;
+    copybytes(data,used,path,0,n);
+    data[used+n]=0;
+    used=used+n+1;
+    pending=pending+1;
+    return 0;
+  }
+
+  proc isSource(a,b) {
+    if b-a>=3 && packet[b-3]==46 && packet[b-2]==107 && packet[b-1]==110 { return 1; }
+    if b-a>=4 && packet[b-4]==46 && packet[b-3]==112 && packet[b-2]==105 && packet[b-1]==103 { return 1; }
+    if b-a>=6 && packet[b-6]==46 && packet[b-5]==109 && packet[b-4]==108 &&
+       packet[b-3]==97 && packet[b-2]==110 && packet[b-1]==103 { return 1; }
+    return 0;
+  }
+
+  proc child(prefix,a,b) {
+    let n=b-a;
+    if n==0 || packet[a]==46 { return 0; }
+    copybytes(entry,0,packet,a,n);
+    if is(entry,n,"build") || is(entry,n,"target") || is(entry,n,"node_modules") ||
+       is(entry,n,"vendor") || is(entry,n,"__pycache__") { return 0; }
+    if prefix+n>=len(path) { skipped=skipped+1; return 0; }
+    copybytes(path,prefix,entry,0,n);
+    if isSource(a,b)==0 {
+      try meta(path,prefix+n,0,info) else { skipped=skipped+1; return 0; }
+      if bit(info[0],61440)!=16384 { return 0; }
+    }
+    queuePath(prefix+n);
+    return 0;
+  }
+
+  # Decode Linux directory entries. Ordinary non-source files never
+  # enter the queue or consume space in the source arena.
+  proc enumerate(fd,prefix) {
+    var more=1;
+    while more>0 {
+      try let n=entries(fd,packet) else { skipped=skipped+1; return 0; }
+      more=n;
+      var i=0;
+      while i<n {
+        if n-i<20 { fail("lens: short directory record"); }
+        let step=packet[i+16]+packet[i+17]*256;
+        if step<20 || step>n-i { fail("lens: bad directory record"); }
+        let a=i+19;
+        let b=findbyte(packet,a,step-19,0);
+        if b==i+step { fail("lens: unterminated directory entry"); }
+        let t=packet[i+18];
+        if t==4 || t==0 || (t==8 && isSource(a,b)==1) {
+          child(prefix,a,b);
+        }
+        i=i+step;
+      }
+    }
+    return 0;
+  }
+
+  proc comparePath(a,b) {
+    let n=low(widths[a],widths[b]);
+    let cmp=cmpbytes(data,queued[a],data,queued[b],n);
+    if cmp!=0 { return cmp; }
+    return widths[a]-widths[b];
+  }
+
+  # Inspect each path once and insert files in stable byte order.
+  proc visit(k) {
+    let n=widths[k];
+    copybytes(path,0,data,queued[k],n);
+    try meta(path,n,0,info) else { skipped=skipped+1; return 0; }
+    let t=bit(info[0],61440);
+    if t==16384 {
+      try let fd=dir(path,n,0) else { skipped=skipped+1; return 0; }
+      path[n]=47;
+      enumerate(fd,n+1);
+      close(fd);
+    } else {
+      if t!=32768 { skipped=skipped+1; return 0; }
+      if fileCount>=len(files) { fail("lens: at most 4096 files"); }
+      var i=fileCount;
+      while i>0 && comparePath(files[i-1],k)>0 {
+        files[i]=files[i-1];
+        i=i-1;
+      }
+      if i>0 && comparePath(files[i-1],k)==0 {
+        while i<fileCount { files[i]=files[i+1]; i=i+1; }
+        return 0;
+      }
+      files[i]=k;
+      fileCount=fileCount+1;
+    }
+    return 0;
+  }
+
+  # A file, a directory or a mix of both can seed the project.
+  proc collect() {
+    var i=1;
+    var flags=1;
+    while i<argc() {
+      var n=arg(i,path);
+      if flags==1 && is(path,n,"--") { flags=0; }
+      else {
+        if flags==1 && is(path,n,"--list") { listing=1; }
+        else {
+          if flags==1 && (is(path,n,"--help") || is(path,n,"-h")) {
+            say("Metal Lang Lens    metallang-lens [--list] [--] [FILE|DIR ...]");
+            say("Open a .mlang, .kn or .pig file or explore a directory. Defaults to the current directory.");
+            say("Arrows navigate. Enter switches source and tree. / finds a symbol. ? shows keys. q exits.");
+            say("Pin with p, find a second definition and press v for a read-only comparison.");
+            say("Use --list to print the call graph without a terminal.");
+            return 1;
+          }
+          if flags==1 && n>0 && path[0]==45 { fail("lens: unknown option. See --help"); }
+          while n>1 && path[n-1]==47 { n=n-1; }
+          queuePath(n);
+        }
+      }
+      i=i+1;
+    }
+    if pending==0 { path[0]=46; queuePath(1); }
+    var k=0;
+    while k<pending { visit(k); k=k+1; }
+    return 0;
+  }
+
+  # This lexer never evaluates a project. Quoted text and comments cannot
+  # introduce declarations, change brace depth or add calls to the graph.
+  proc wordEnd(a,b) {
+    var i=a;
+    while i<b && (letter(data[i])==1 || digit(data[i])==1) { i=i+1; }
+    return i;
+  }
+
+  proc skipBlanks(a,b) {
+    var i=a;
+    while i<b && blank(data[i])==1 { i=i+1; }
+    return i;
+  }
+
+  proc skipText(a,b) {
+    if data[a]==35 { return findbyte(data,a,b-a,10); }
+    let q=findbyte(data,a+1,b-a-1,34);
+    return low(q+1,b);
+  }
+
+  proc hashName(a,n) {
+    var v=0;
+    var j=0;
+    while j<n { v=(v*131+data[a+j])%65536; j=j+1; }
+    return v;
+  }
+
+  proc classify(a,b) {
+    let n=b-a;
+    if n==0 || n>16 { return 0; }
+    copybytes(token,0,data,a,n);
+    if is(token,n,"proc") { return 1; }
+    if is(token,n,"fn") || is(token,n,"def") || is(token,n,"law") ||
+       is(token,n,"never") || is(token,n,"axiom") { return 2; }
+    if is(token,n,"spec") { return 3; }
+    if is(token,n,"include") { return 4; }
+    if is(token,n,"task") || is(token,n,"enum") || is(token,n,"layout") ||
+       is(token,n,"table") || is(token,n,"list") || is(token,n,"query") { return 5; }
+    if is(token,n,"if") || is(token,n,"else") || is(token,n,"let") || is(token,n,"var") ||
+       is(token,n,"while") || is(token,n,"return") || is(token,n,"try") ||
+       is(token,n,"match") || is(token,n,"prove") || is(token,n,"req") ||
+       is(token,n,"ens") || is(token,n,"fold") || is(token,n,"inv") { return 6; }
+    return 0;
+  }
+
+  proc addSymbol(f,start,stop,a,b,line,doc) {
+    if count+1>=len(nameAt) { fail("lens: symbol limit reached"); }
+    count=count+1;
+    sourceFile[count]=f;
+    nameAt[count]=a;
+    nameSize[count]=b-a;
+    kindAt[count]=start;
+    kindSize[count]=stop-start;
+    lineNo[count]=line;
+    commentAt[count]=doc;
+    let h=hashName(a,b-a);
+    chain[count]=heads[h];
+    heads[h]=count;
+    return 0;
+  }
+
+  # Project includes may be relative to a parent directory of the entry.
+  # A unique suffix is enough. Never guess between ambiguous candidates.
+  proc includeFile(f,a,b) {
+    if a>=b || data[a]!=34 { return 0; }
+    let n=findbyte(data,a+1,b-a-1,34)-a-1;
+    if n<1 { return 0; }
+    let base=queued[files[f]];
+    let cut=rfindbyte(data,base,widths[files[f]],47);
+    var prefix=0;
+    if cut<base+widths[files[f]] { prefix=cut+1-base; }
+    var candidate=-1;
+    var i=0;
+    while i<fileCount {
+      let k=files[i];
+      let lead=widths[k]-n;
+      let p=queued[k]+lead;
+      if lead>=0 && (lead==0 || data[p-1]==47) && cmpbytes(data,p,data,a+1,n)==0 {
+        if lead==prefix && cmpbytes(data,base,data,queued[k],lead)==0 {
+          candidate=i;
+          i=fileCount;
+        } else {
+          if candidate==-1 { candidate=i; } else { candidate=-2; }
+        }
+      }
+      i=i+1;
+    }
+    if candidate>=0 {
+      if imports>=len(imported) { fail("lens: too many includes"); }
+      imported[imports]=candidate;
+      imports=imports+1;
+    }
+    return 0;
+  }
+
+  proc finish(sym,b) {
+    if sym!=0 {
+      var j=b;
+      while j>kindAt[sym] && blank(data[j-1])==1 { j=j-1; }
+      bodyEnd[sym]=j;
+    }
+    return 0;
+  }
+
+  # Find declarations and keep their original line numbers. A quoted
+  # brace has no effect on the surrounding block.
+  proc scan(f,a,b) {
+    var i=a;
+    var line=1;
+    var doc=-1;
+    var current=0;
+    var braces=0;
+    var taskLevel=0;
+    while i<b {
+      let c=data[i];
+      if c==35 {
+        var left=i;
+        while left>a && (data[left-1]==32 || data[left-1]==9) { left=left-1; }
+        if doc<0 && (left==a || data[left-1]==10) { doc=i; }
+        i=skipText(i,b);
+      } else {
+        if c==34 {
+          i=skipText(i,b);
+          doc=-1;
+        } else {
+          if letter(c)==1 {
+            let stop=wordEnd(i,b);
+            let k=classify(i,stop);
+            if k>=1 && k<=5 && braces==taskLevel {
+              var end=i;
+              if doc>=0 { end=doc; }
+              finish(current,end);
+              current=0;
+              let p=skipBlanks(stop,b);
+              if k==4 { includeFile(f,p,b); }
+              if k==5 && is(token,stop-i,"task") { taskLevel=1; }
+              if k==3 || (k<=2 && p<b && letter(data[p])==1) {
+                if k==3 { addSymbol(f,i,stop,i,stop,line,doc); }
+                else { addSymbol(f,i,stop,p,wordEnd(p,b),line,doc); }
+                current=count;
+              }
+            }
+            doc=-1;
+            i=stop;
+          } else {
+            if c==10 { line=line+1; }
+            if c==123 { braces=braces+1; }
+            if c==125 {
+              braces=high(0,braces-1);
+              if braces==taskLevel && taskLevel==1 {
+                finish(current,i+1);
+                current=0;
+              }
+            }
+            if blank(c)==0 { doc=-1; }
+            i=i+1;
+          }
+        }
+      }
+    }
+    finish(current,b);
+    return 0;
+  }
+
+  # Keep a single copy of each file. Names, source lines and comments
+  # are slices of the same byte buffer.
+  proc loadFile(f) {
+    let k=files[f];
+    copybytes(path,0,data,queued[k],widths[k]);
+    try let fd=open(path,widths[k]) else { skipped=skipped+1; return 0; }
+    let start=used;
+    var more=1;
+    while more>0 {
+      if used+1>=len(data) { fail("lens: project exceeds 32 MiB"); }
+      try let n=read(fd,data,used,len(data)-used-1) else {
+        close(fd);
+        used=start;
+        skipped=skipped+1;
+        return 0;
+      }
+      more=n;
+      used=used+n;
+    }
+    close(fd);
+    data[used]=10;
+    scan(f,start,used);
+    used=used+1;
+    return 0;
+  }
+
+  # Only earlier definitions and explicit includes can supply a name.
+  proc resolve(sym,a,n) {
+    let f=sourceFile[sym];
+    var j=heads[hashName(a,n)];
+    var result=0;
+    while j>0 {
+      if nameSize[j]==n && cmpbytes(data,a,data,nameAt[j],n)==0 {
+        if sourceFile[j]==f && j<sym { return j; }
+        var k=firstImport[f];
+        while k<firstImport[f+1] {
+          if imported[k]==sourceFile[j] {
+            if result!=0 && result!=j { return 0; }
+            result=j;
+          }
+          k=k+1;
+        }
+      }
+      j=chain[j];
+    }
+    return result;
+  }
+
+  proc connect(sym,callee,pos) {
+    if callee==0 || seen[callee]==sym { return 0; }
+    if edgeCount>=len(edges) { fail("lens: call limit reached"); }
+    seen[callee]=sym;
+    edges[edgeCount]=callee;
+    siteAt[edgeCount]=pos;
+    edgeCount=edgeCount+1;
+    degree[sym]=degree[sym]+1;
+    callers[callee]=callers[callee]+1;
+    return 0;
+  }
+
+  # Collect calls in source order. A name appears once even when
+  # several lines call the same helper.
+  proc indexCalls(sym) {
+    let b=bodyEnd[sym];
+    var i=nameAt[sym]+nameSize[sym];
+    startEdge[sym]=edgeCount;
+    while i<b {
+      if data[i]==35 || data[i]==34 { i=skipText(i,b); }
+      else {
+        if letter(data[i])==1 {
+          let end=wordEnd(i,b);
+          var p=skipBlanks(end,b);
+          while p<b && data[p]==35 { p=skipBlanks(skipText(p,b),b); }
+          if p<b && data[p]==40 { connect(sym,resolve(sym,i,end-i),i); }
+          i=end;
+        } else { i=i+1; }
+      }
+    }
+    return 0;
+  }
+
+  # Read definitions first. Resolve each call, then turn the edge list
+  # around so a function can find everyone who calls it.
+  proc buildIndex() {
+    var f=0;
+    while f<fileCount {
+      firstImport[f]=imports;
+      loadFile(f);
+      f=f+1;
+    }
+    firstImport[f]=imports;
+    if count==0 { fail("lens: no Metal Lang declarations found"); }
+    var i=1;
+    var best=-1;
+    while i<=count {
+      indexCalls(i);
+      var score=degree[i];
+      if nameSize[i]==4 {
+        copybytes(token,0,data,nameAt[i],4);
+        if is(token,4,"main") { score=score+65536; }
+      }
+      if score>best { home=i; best=score; }
+      i=i+1;
+    }
+    var total=0;
+    i=1;
+    while i<=count {
+      offsets[i]=total;
+      total=total+callers[i];
+      callers[i]=0;
+      i=i+1;
+    }
+    i=1;
+    while i<=count {
+      var j=0;
+      while j<degree[i] {
+        let to=edges[startEdge[i]+j];
+        reverse[offsets[to]+callers[to]]=i;
+        callers[to]=callers[to]+1;
+        j=j+1;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Emit one row per declaration for a non-interactive reader.
+  proc listGraph() {
+    var i=1;
+    while i<=count {
+      let k=files[sourceFile[i]];
+      var j=0;
+      while j<widths[k] {
+        let c=data[queued[k]+j];
+        if c>=32 && c<127 { byte(1,c); } else { byte(1,63); }
+        j=j+1;
+      }
+      byte(1,58);
+      number(1,lineNo[i]);
+      byte(1,32);
+      write(1,data,kindAt[i],kindSize[i]);
+      byte(1,32);
+      write(1,data,nameAt[i],nameSize[i]);
+      j=0;
+      while j<degree[i] {
+        let to=edges[startEdge[i]+j];
+        byte(1,32);
+        write(1,data,nameAt[to],nameSize[to]);
+        j=j+1;
+      }
+      byte(1,10);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Each row is assembled in memory. Only changed rows cross the PTY.
+  proc cell(x,y,c,tone) {
+    if x>=0 && x<cols && y>=0 && y<rows {
+      let i=y*cols+x;
+      cells[i]=c;
+      styles[i]=tone;
+    }
+    return 0;
+  }
+
+  proc band(x,y,w,tone) {
+    var i=0;
+    while i<w { cell(x+i,y,32,tone); i=i+1; }
+    return 0;
+  }
+
+  proc box(x,y,w,h,tone) {
+    var j=0;
+    while j<h { band(x,y+j,w,tone); j=j+1; }
+    return 0;
+  }
+
+  proc printable(c) {
+    if c>=32 && c<=126 { return c; }
+    if c==9 || c==13 || c==10 { return 32; }
+    return 63;
+  }
+
+  proc label(x,y,tone,n) {
+    var j=0;
+    while j<n { cell(x+j,y,printable(scratch[j]),tone); j=j+1; }
+    return 0;
+  }
+
+  proc span(x,y,tone,a,n,w) {
+    var j=0;
+    while j<n && j<w { cell(x+j,y,printable(data[a+j]),tone); j=j+1; }
+    if n>w && w>0 { cell(x+w-1,y,139,tone); }
+    return 0;
+  }
+
+  proc name(x,y,tone,sym,w) {
+    span(x,y,tone,nameAt[sym],nameSize[sym],w);
+    return 0;
+  }
+
+  proc digits(right,y,tone,value) {
+    let n=putnum(scratch,0,value);
+    label(right-n,y,tone,n);
+    return 0;
+  }
+
+  proc pathLabel(x,y,tone,sym,w) {
+    let k=files[sourceFile[sym]];
+    let n=widths[k];
+    let a=queued[k];
+    if n<=w { span(x,y,tone,a,n,w); }
+    else {
+      cell(x,y,139,tone);
+      span(x+1,y,tone,a+n-w+1,w-1,w-1);
+    }
+    return 0;
+  }
+
+  proc escape() {
+    frame[filled]=27;
+    filled=filled+1;
+    return 0;
+  }
+
+  # Warm charcoal, porcelain pink, chartreuse, and one cool code accent.
+  proc paint(t) {
+    escape();
+    filled=put(frame,filled,"[0;");
+    if t<=6 { filled=put(frame,filled,"48;2;18;16;19;"); }
+    else {
+      if t<=17 { filled=put(frame,filled,"48;2;29;26;30;"); }
+      else {
+        if t<=20 { filled=put(frame,filled,"48;2;75;42;55;"); }
+        else {
+          if t<=23 { filled=put(frame,filled,"48;2;43;38;44;"); }
+          else { filled=put(frame,filled,"48;2;183;246;94;"); }
+        }
+      }
+    }
+    if t==1 || t==8 || t==22 { filled=put(frame,filled,"38;2;174;166;174m"); return 0; }
+    if t==2 || t==10 || t==19 || t==23 { filled=put(frame,filled,"1;38;2;255;131;163m"); return 0; }
+    if t==3 || t==11 || t==20 { filled=put(frame,filled,"1;38;2;191;244;122m"); return 0; }
+    if t==4 || t==9 || t==18 || t==21 { filled=put(frame,filled,"1;38;2;255;247;236m"); return 0; }
+    if t==5 { filled=put(frame,filled,"38;2;86;76;87m"); return 0; }
+    if t==6 || t==12 { filled=put(frame,filled,"38;2;245;197;128m"); return 0; }
+    if t==13 { filled=put(frame,filled,"3;38;2;163;155;165m"); return 0; }
+    if t==14 { filled=put(frame,filled,"38;2;148;207;243m"); return 0; }
+    if t==15 { filled=put(frame,filled,"38;2;123;113;128m"); return 0; }
+    if t==16 { filled=put(frame,filled,"38;2;217;173;255m"); return 0; }
+    if t==24 { filled=put(frame,filled,"1;38;2;18;16;19m"); return 0; }
+    filled=put(frame,filled,"38;2;226;218;222m");
+    return 0;
+  }
+
+  proc glyph(c) {
+    if c<128 { frame[filled]=c; filled=filled+1; return 0; }
+    if c==128 { filled=put(frame,filled,"ƒ"); }
+    if c==129 { filled=put(frame,filled,"›"); }
+    if c==130 { filled=put(frame,filled,"─"); }
+    if c==131 { filled=put(frame,filled,"│"); }
+    if c==133 { filled=put(frame,filled,"╰"); }
+    if c==134 { filled=put(frame,filled,"├"); }
+    if c==136 { filled=put(frame,filled,"◆"); }
+    if c==137 { filled=put(frame,filled,"▌"); }
+    if c==138 { filled=put(frame,filled,"·"); }
+    if c==139 { filled=put(frame,filled,"…"); }
+    if c==140 { filled=put(frame,filled,"┬"); }
+    if c==142 { filled=put(frame,filled,"●"); }
+    if c==143 { filled=put(frame,filled,"←"); }
+    if c==144 { filled=put(frame,filled,"→"); }
+    if c==145 { filled=put(frame,filled,"↑"); }
+    if c==146 { filled=put(frame,filled,"↓"); }
+    return 0;
+  }
+
+  # Skip rows whose text and colors both stayed the same.
+  proc flush() {
+    filled=0;
+    if redraw==1 { escape(); filled=put(frame,filled,"[2J"); }
+    var j=0;
+    var tone=-1;
+    while j<rows {
+      let a=j*cols;
+      if redraw==1 || cmpbytes(cells,a,oldCells,a,cols)!=0 || cmpbytes(styles,a,oldStyles,a,cols)!=0 {
+        escape();
+        filled=put(frame,filled,"[");
+        filled=putnum(frame,filled,j+1);
+        filled=put(frame,filled,";1H");
+        var i=a;
+        while i<a+cols {
+          if styles[i]!=tone { tone=styles[i]; paint(tone); }
+          glyph(cells[i]);
+          i=i+1;
+        }
+        copybytes(oldCells,a,cells,a,cols);
+        copybytes(oldStyles,a,styles,a,cols);
+      }
+      j=j+1;
+    }
+    redraw=0;
+    if filled>0 {
+      escape();
+      filled=put(frame,filled,"[0m");
+      try write(1,frame,0,filled) else { quit=1; return 0; }
+    }
+    return 0;
+  }
+
+  proc sizeOf(sym,rail) {
+    if rail==0 { return callers[sym]; }
+    return degree[sym];
+  }
+
+  proc relative(sym,rail,pos) {
+    if rail==0 { return reverse[offsets[sym]+pos]; }
+    return edges[startEdge[sym]+pos];
+  }
+
+  proc header() {
+    let sym=trail[depth];
+    var j=depth;
+    var space=cols-26-low(nameSize[sym],cols-29);
+    while j>0 && space>=nameSize[trail[j-1]]+3 {
+      j=j-1;
+      space=space-nameSize[trail[j]]-3;
+    }
+    var x=2;
+    if j>0 { cell(x,1,139,1); x=x+2; }
+    while j<=depth {
+      var tone=1;
+      if j==depth { tone=4; }
+      name(x,1,tone,trail[j],cols-22-x);
+      x=x+nameSize[trail[j]]+1;
+      if j<depth { cell(x,1,129,5); x=x+2; }
+      j=j+1;
+    }
+    cell(cols-20,1,142,2);
+    label(cols-18,1,4,put(scratch,0,"Metal Lang"));
+    label(cols-7,1,2,put(scratch,0,"Lens"));
+    return 0;
+  }
+
+  proc footer() {
+    let y=rows-2;
+    if finding==1 {
+      label(2,y,3,put(scratch,0,"Enter  open"));
+      label(18,y,1,put(scratch,0,"Esc  cancel"));
+      digits(cols-3,y,4,found);
+      return 0;
+    }
+    if help==1 {
+      label(2,y,3,put(scratch,0,"Esc  close help"));
+      return 0;
+    }
+    if comparing==1 {
+      label(1,y,3,put(scratch,0,"Esc  close"));
+      if cols>=63 {
+        label(15,y,2,put(scratch,0,"A  pinned"));
+        label(29,y,3,put(scratch,0,"B  current"));
+        label(43,y,1,put(scratch,0,"marks show edits"));
+      }
+      return 0;
+    }
+    if cols<85 {
+      label(1,y,3,put(scratch,0,"Enter"));
+      if detail==0 { label(7,y,1,put(scratch,0,"code")); }
+      else { label(7,y,1,put(scratch,0,"open")); }
+      label(13,y,1,put(scratch,0,"/ find   ? keys   q quit"));
+      return 0;
+    }
+    var x=2;
+    if detail==0 {
+      cell(2,y,145,3); cell(3,y,146,3);
+      label(5,y,1,put(scratch,0,"select"));
+      cell(14,y,143,3); cell(15,y,144,3);
+      label(17,y,1,put(scratch,0,"walk"));
+      label(24,y,3,put(scratch,0,"Enter"));
+      label(30,y,1,put(scratch,0,"source"));
+      x=39;
+    } else {
+      label(2,y,3,put(scratch,0,"Tab"));
+      label(6,y,1,put(scratch,0,"side"));
+      label(13,y,3,put(scratch,0,"Enter"));
+      label(19,y,1,put(scratch,0,"follow"));
+      label(28,y,3,put(scratch,0,"Esc"));
+      label(32,y,1,put(scratch,0,"tree"));
+      x=39;
+    }
+    cell(x,y,47,3);
+    label(x+2,y,1,put(scratch,0,"find"));
+    cell(x+9,y,63,3);
+    label(x+11,y,1,put(scratch,0,"keys"));
+    cell(x+18,y,113,3);
+    label(x+20,y,1,put(scratch,0,"quit"));
+    if cols>=114 {
+      if pinned==0 {
+        label(66,y,3,put(scratch,0,"p"));
+        label(68,y,1,put(scratch,0,"pin"));
+      } else {
+        label(66,y,2,put(scratch,0,"v"));
+        label(68,y,1,put(scratch,0,"compare"));
+        name(76,y,2,pinned,cols-98);
+      }
+    }
+    if skipped!=0 {
+      digits(cols-10,y,2,skipped);
+      label(cols-9,y,2,put(scratch,0,"skipped"));
+    } else {
+      if cols>=94 {
+        digits(cols-12,y,4,count);
+        label(cols-11,y,1,put(scratch,0,"symbols"));
+      }
+    }
+    return 0;
+  }
+
+  proc wrapText(x,y,w,limit,a,b,tone) {
+    var i=a;
+    var row=y;
+    var col=0;
+    while i<b && row<limit {
+      if data[i]==35 || blank(data[i])==1 { i=i+1; }
+      else {
+        var end=i+1;
+        while end<b && blank(data[end])==0 && data[end-1]!=44 { end=end+1; }
+        if col>0 && col+end-i>w { row=row+1; col=0; }
+        while i<end && row<limit {
+          if col>=w { row=row+1; col=0; }
+          if row<limit { cell(x+col,row,printable(data[i]),tone); }
+          col=col+1;
+          i=i+1;
+        }
+        col=col+1;
+      }
+    }
+    return row+1;
+  }
+
+  # Show the selected declaration, where to find it and the preceding note.
+  proc inspector(sym,w) {
+    let a=kindAt[sym];
+    let stop=bodyEnd[sym];
+    let p=low(stop,findbyte(data,a,stop-a,41)+1);
+    pathLabel(2,3,1,sym,w-2);
+    box(1,4,w,rows-7,7);
+    let limit=rows-7;
+    let next=wrapText(3,5,w-4,limit,a,low(p,a+220),10);
+    if commentAt[sym]>=0 && next+1<limit {
+      let end=wrapText(3,next+1,w-4,limit,commentAt[sym],a,8);
+      if end<limit { band(3,end,w-4,7); }
+    }
+    if rows>=17 {
+      label(3,rows-7,8,put(scratch,0,"Line"));
+      digits(w-1,rows-7,9,lineNo[sym]);
+      label(3,rows-6,8,put(scratch,0,"Called by"));
+      digits(w-1,rows-6,9,callers[sym]);
+      label(3,rows-5,8,put(scratch,0,"Calls"));
+      digits(w-1,rows-5,9,degree[sym]);
+    }
+    return 0;
+  }
+
+  # Print a symbol with the number of distinct calls it makes.
+  proc node(sym,x,y,w,active) {
+    if y<4 || y>=rows-3 { return 0; }
+    var base=7;
+    var tone=8;
+    var icon=15;
+    if active==1 { base=21; tone=21; icon=23; }
+    if active==2 { base=18; tone=18; icon=19; }
+    band(x,y,w,base);
+    if active==2 { cell(x,y,137,19); }
+    cell(x+1,y,128,icon);
+    name(x+3,y,tone,sym,w-8);
+    if degree[sym]>0 {
+      digits(x+w-2,y,icon,degree[sym]);
+      cell(x+w-2,y,129,icon);
+    } else { cell(x+w-2,y,138,icon); }
+    return 0;
+  }
+
+  # A column contains the siblings of one breadcrumb. Keep the cursor
+  # anchored while the view scrolls through arbitrarily wide fan-outs.
+  proc branches(sym,x,start,w,selected,focus,stride) {
+    let n=degree[sym];
+    let first=high(0,(4-start)/stride);
+    let last=low(n,(rows-4-start)/stride+1);
+    let bottom=low(rows-4,start+(n-1)*stride);
+    var y=high(start,4);
+    while y<=bottom {
+      var tone=5;
+      if y<=start+stride*selected { tone=2; }
+      cell(x-2,y,131,tone);
+      y=y+1;
+    }
+    var i=first;
+    while i<last {
+      let row=start+i*stride;
+      if row>=4 && row<rows-3 {
+        var state=0;
+        var shade=5;
+        if i==selected { state=focus; shade=2; }
+        var joint=134;
+        if i==0 {
+          if n==1 { joint=130; }
+          cell(x-3,row,130,shade);
+          cell(x-4,row,130,shade);
+          if n>1 { joint=140; }
+        } else {
+          if i+1==n { joint=133; }
+        }
+        cell(x-2,row,joint,shade);
+        cell(x-1,row,130,shade);
+        node(edges[startEdge[sym]+i],x,row,w,state);
+      }
+      i=i+1;
+    }
+    if bottom==rows-4 && start+(n-1)*stride>bottom { cell(x-2,bottom,146,1); }
+    if start<4 { cell(x-2,4,145,1); }
+    return 0;
+  }
+
+  # Fit as many generations as this terminal can show and keep the
+  # current branch visible as the path gets deeper.
+  proc tree() {
+    let sym=trail[depth];
+    var left=2;
+    if cols>=95 {
+      let infoWidth=low(32,high(21,cols/5));
+      inspector(sym,infoWidth);
+      left=infoWidth+3;
+    }
+    let avail=cols-left-1;
+    let slots=high(1,avail/21);
+    var last=depth;
+    if degree[sym]>0 && slots>1 { last=last+1; }
+    let first=high(0,last-slots+1);
+    let width=low(31,(avail+4)/(last-first+1)-4);
+    let full=(width+4)*(last-first+1)-4;
+    var x=left+(avail-full)/2;
+    # Prefer room between siblings. Pack the rows together only when
+    # the visible tree would otherwise push a parent out of view.
+    let room=rows-9;
+    var extent=0;
+    var descent=0;
+    var j=first;
+    while j<=depth {
+      extent=high(extent,descent+degree[trail[j]]);
+      if j<depth { descent=descent+rank[j+1]; }
+      j=j+1;
+    }
+    var stride=2;
+    if extent*2>room { stride=1; }
+    let top=high(5,(rows-low(extent*stride,room))/2);
+    var y=low(top,rows-6-descent*stride);
+    j=first;
+    while j<=last {
+      var active=1;
+      if j==depth { active=2; }
+      if j==first { node(trail[j],x,y,width,active); }
+      else {
+        var selected=-1;
+        if j<=depth { selected=rank[j]; }
+        branches(trail[j-1],x,y,width,selected,active,stride);
+        if selected>=0 { y=y+stride*selected; }
+      }
+      x=x+width+4;
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc rail(sym,which,x,w) {
+    let n=sizeOf(sym,which);
+    var heading=1;
+    if side==which { heading=2; }
+    if which==0 { label(x+1,3,heading,put(scratch,0,"Called by")); }
+    else { label(x+1,3,heading,put(scratch,0,"Calls")); }
+    digits(x+w-1,3,4,n);
+    box(x,4,w,rows-7,7);
+    if n==0 {
+      if which==0 { label(x+1,5,13,put(scratch,0,"entry")); }
+      else { label(x+1,5,13,put(scratch,0,"leaf")); }
+      return 0;
+    }
+    let h=rows-9;
+    var start=0;
+    if side==which { start=high(0,low(choice-h/2,n-h)); }
+    var i=start;
+    while i<n && i<start+h {
+      let to=relative(sym,which,i);
+      let y=5+i-start;
+      var tone=8;
+      if side==which && i==choice {
+        band(x,y,w,18);
+        cell(x,y,137,19);
+        tone=18;
+      }
+      cell(x+1,y,128,tone);
+      name(x+3,y,tone,to,w-4);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Lex each visible source line. The selected call is highlighted at
+  # every site, while comments and quoted strings stay intact.
+  proc sourceLine(a,b,x,y,w,focus) {
+    var j=a;
+    var pos=x-slide;
+    while j<b && pos<x+w {
+      var end=j+1;
+      var t=7;
+      let c=data[j];
+      if c==35 { end=b; t=13; }
+      if c==34 { end=skipText(j,b); t=11; }
+      if digit(c)==1 {
+        while end<b && digit(data[end])==1 { end=end+1; }
+        t=16;
+      }
+      if letter(c)==1 {
+        end=wordEnd(j,b);
+        if classify(j,end)>0 { t=10; }
+        else {
+          let p=skipBlanks(end,b);
+          if p<b && data[p]==40 {
+            t=12;
+            if focus>0 && nameSize[focus]==end-j && cmpbytes(data,j,data,nameAt[focus],end-j)==0 { t=20; }
+          }
+          if j==nameAt[trail[depth]] || (comparing==1 && j==nameAt[pinned]) { t=9; }
+          if c>=65 && c<=90 { t=14; }
+        }
+      }
+      while j<end && pos<x+w {
+        if pos>=x { cell(pos,y,printable(data[j]),t); }
+        pos=pos+1;
+        j=j+1;
+      }
+    }
+    return 0;
+  }
+
+  proc bodyStart(sym) {
+    if commentAt[sym]>=0 { return commentAt[sym]; }
+    return kindAt[sym];
+  }
+
+  proc sourceView() {
+    let sym=trail[depth];
+    let wide=low(29,high(15,cols/6));
+    var left=1;
+    var right=cols-1;
+    if cols>=86 {
+      rail(sym,0,1,wide);
+      rail(sym,1,cols-wide-1,wide);
+      left=wide+2;
+      right=cols-wide-2;
+    } else {
+      if cols>=60 {
+        rail(sym,side,cols-wide-1,wide);
+        right=cols-wide-2;
+      }
+    }
+    let w=right-left;
+    pathLabel(left+1,3,4,sym,w-2);
+    box(left,4,w,rows-7,7);
+    var focus=0;
+    if side==1 && choice<degree[sym] { focus=relative(sym,1,choice); }
+    let begin=bodyStart(sym);
+    let end=bodyEnd[sym];
+    let first=lineNo[sym]-countbyte(data,begin,kindAt[sym]-begin,10);
+    let maxScroll=high(0,countbyte(data,begin,end-begin,10)+1-(rows-9));
+    scroll=low(maxScroll,scroll);
+    var i=begin;
+    var k=0;
+    while i<end && k<scroll+rows-9 {
+      let stop=findbyte(data,i,end-i,10);
+      if k>=scroll {
+        let row=5+k-scroll;
+        digits(left+6,row,15,first+k);
+        var p=i;
+        if data[p]==32 && stop-p>=2 && data[p+1]==32 { p=p+2; }
+        sourceLine(p,stop,left+8,row,w-9,focus);
+      }
+      i=stop+1;
+      k=k+1;
+    }
+    if maxScroll>0 {
+      let track=rows-10;
+      cell(right-1,5+track*scroll/maxScroll,137,10);
+    }
+    return 0;
+  }
+
+  # Pin the left hand side before jumping to another version. A comparison
+  # never mutates a project and both columns share one scroll position.
+  proc lineCount(sym) {
+    let a=bodyStart(sym);
+    return countbyte(data,a,bodyEnd[sym]-a,10)+1;
+  }
+
+  proc version(sym,x,w,which) {
+    let start=bodyStart(sym);
+    let n=lineCount(sym);
+    box(x,4,w,rows-7,7);
+    band(x,4,w,21);
+    if which==0 { label(x+1,4,23,put(scratch,0,"A")); }
+    else { label(x+1,4,21,put(scratch,0,"B")); }
+    name(x+4,4,21,sym,w-6);
+    pathLabel(x+1,3,1,sym,w-2);
+    var j=0;
+    var i=start;
+    while j<n && j<scroll+rows-9 {
+      let end=findbyte(data,i,bodyEnd[sym]-i,10);
+      if j>=scroll {
+        let y=5+j-scroll;
+        if j>=common && j<n-tail {
+          if which==0 { cell(x,y,137,10); }
+          else { cell(x,y,137,11); }
+        }
+        digits(x+5,y,15,j+1);
+        sourceLine(i,end,x+7,y,w-8,0);
+      }
+      i=end+1;
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc compareView() {
+    let sym=trail[depth];
+    let w=(cols-3)/2;
+    let height=high(lineCount(pinned),lineCount(sym));
+    scroll=low(scroll,high(0,height-rows+9));
+    version(pinned,1,w,0);
+    version(sym,w+2,w,1);
+    return 0;
+  }
+
+  # Trim equal leading and trailing lines, allowing an insertion to
+  # leave the last lines of both functions marked as unchanged.
+  proc compareVersions() {
+    let sym=trail[depth];
+    if pinned==0 { pinned=sym; return 0; }
+    comparing=1-comparing;
+    scroll=0;
+    slide=0;
+    if comparing==0 { return 0; }
+    var a=bodyStart(pinned);
+    var b=bodyStart(sym);
+    var ea=bodyEnd[pinned];
+    var eb=bodyEnd[sym];
+    common=0;
+    tail=0;
+    var same=1;
+    while a<ea && b<eb && same!=0 {
+      let i=findbyte(data,a,ea-a,10);
+      let j=findbyte(data,b,eb-b,10);
+      if i-a!=j-b || cmpbytes(data,a,data,b,i-a)!=0 { same=0; }
+      else {
+        common=common+1;
+        a=i+1;
+        b=j+1;
+      }
+    }
+    same=1;
+    while a<ea && b<eb && same!=0 {
+      var i=ea;
+      var j=eb;
+      while i>a && data[i-1]!=10 { i=i-1; }
+      while j>b && data[j-1]!=10 { j=j-1; }
+      if ea-i!=eb-j || cmpbytes(data,i,data,j,ea-i)!=0 { same=0; }
+      else {
+        tail=tail+1;
+        ea=i-1;
+        eb=j-1;
+      }
+    }
+    scroll=high(0,common-3);
+    return 0;
+  }
+
+  # Search by symbol or by the path that owns it. A short query can match
+  # many names, so rank exact matches ahead of prefixes and other hits.
+  proc contains(a,n) {
+    var i=0;
+    while i+typed<=n {
+      var j=0;
+      while j<typed && lower(data[a+i+j])==lower(query[j]) { j=j+1; }
+      if j==typed {
+        if n==typed { return 1; }
+        if i==0 { return 2; }
+        return 3;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc search() {
+    found=0;
+    pick=0;
+    var pass=1;
+    while pass<=4 {
+      var i=1;
+      while i<=count {
+        var score=contains(nameAt[i],nameSize[i]);
+        if score==0 && pass==4 {
+          let k=files[sourceFile[i]];
+          if contains(queued[k],widths[k])>0 { score=4; }
+        }
+        if score==pass { hits[found]=i; found=found+1; }
+        i=i+1;
+      }
+      pass=pass+1;
+    }
+    return 0;
+  }
+
+  proc finder() {
+    let w=low(cols-4,91);
+    let x=(cols-w)/2;
+    let h=rows-10;
+    band(x,4,w,21);
+    cell(x+1,4,47,23);
+    var j=high(0,typed-w+6);
+    var p=x+3;
+    while j<typed { cell(p,4,query[j],21); p=p+1; j=j+1; }
+    cell(p,4,137,23);
+    if typed==0 { label(x+5,4,22,put(scratch,0,"Find a symbol or file")); }
+    if found==0 { label(x+2,7,1,put(scratch,0,"No matches")); return 0; }
+    let top=high(0,low(pick-h/2,found-h));
+    let split=w*4/9;
+    var i=top;
+    while i<found && i<top+h {
+      let sym=hits[i];
+      let y=6+i-top;
+      var tone=7;
+      var muted=8;
+      if pick==i { tone=18; muted=19; }
+      band(x,y,w,tone);
+      cell(x+1,y,128,muted);
+      name(x+3,y,tone,sym,split-3);
+      pathLabel(x+split+1,y,muted,sym,w-split-9);
+      digits(x+w-2,y,muted,lineNo[sym]);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc guide() {
+    let x=high(2,(cols-50)/2);
+    label(x,3,2,put(scratch,0,"Explore a project"));
+    label(x,5,4,put(scratch,0,"j k     select a function"));
+    label(x,6,4,put(scratch,0,"h l     parent or first call"));
+    label(x,7,4,put(scratch,0,"Space   switch tree and source"));
+    label(x,8,4,put(scratch,0,"Tab     callers or callees"));
+    label(x,9,4,put(scratch,0,"Enter   inspect or follow"));
+    label(x,10,4,put(scratch,0,"/       find a name or path"));
+    label(x,11,4,put(scratch,0,"b       step back"));
+    label(x,12,4,put(scratch,0,"q       quit"));
+    if rows>=23 {
+      label(x,18,4,put(scratch,0,"p       pin or unpin this version"));
+      label(x,19,4,put(scratch,0,"v       compare with the pin"));
+    }
+    if rows>=21 {
+      label(x,13,4,put(scratch,0,"PgUp    scroll up in source"));
+      label(x,14,4,put(scratch,0,"PgDn    scroll down in source"));
+      label(x,15,4,put(scratch,0,"[ ]     pan long lines"));
+      label(x,16,4,put(scratch,0,"Home    entry point"));
+      label(x,17,4,put(scratch,0,"Ctrl L  resize and redraw"));
+    }
+    return 0;
+  }
+
+  # Draw the active view, then send only the rows that changed.
+  proc draw() {
+    box(0,0,cols,rows,0);
+    if rows<16 || cols<41 {
+      label(0,0,2,put(scratch,0,"Lens needs 41 x 16. Ctrl L resizes."));
+    } else {
+      header();
+      if help==1 { guide(); }
+      else {
+        if finding==1 { finder(); }
+        else {
+          if comparing==1 { compareView(); }
+          else { if detail==1 { sourceView(); } else { tree(); } }
+        }
+      }
+      footer();
+    }
+    flush();
+    dirty=0;
+    return 0;
+  }
+
+  # Keep the selected callee in view even in a long procedure.
+  proc reveal() {
+    let sym=trail[depth];
+    if side==1 && choice<degree[sym] {
+      let site=siteAt[startEdge[sym]+choice];
+      let a=bodyStart(sym);
+      let row=countbyte(data,a,site-a,10);
+      if row<scroll || row>=scroll+rows-9 {
+        scroll=high(0,row-(rows-9)/2);
+      }
+    }
+    return 0;
+  }
+
+  proc focusSymbol() {
+    choice=0;
+    side=1;
+    scroll=0;
+    slide=0;
+    if degree[trail[depth]]==0 && callers[trail[depth]]>0 { side=0; }
+    return 0;
+  }
+
+  # Start a fresh path without losing a pinned definition.
+  proc root(sym) {
+    trail[0]=sym;
+    depth=0;
+    focusSymbol();
+    return 0;
+  }
+
+  # Save the exact sibling rank for the return trip.
+  proc follow(index) {
+    let parent=trail[depth];
+    if depth+1>=len(trail) || index<0 || index>=degree[parent] { return 0; }
+    depth=depth+1;
+    rank[depth]=index;
+    trail[depth]=relative(parent,1,index);
+    focusSymbol();
+    return 0;
+  }
+
+  proc back() {
+    if depth>0 {
+      let prev=rank[depth];
+      depth=depth-1;
+      focusSymbol();
+      side=1;
+      choice=prev;
+      if detail==1 { reveal(); }
+    } else { detail=0; }
+    return 0;
+  }
+
+  proc openChoice() {
+    let sym=trail[depth];
+    if choice>=sizeOf(sym,side) { return 0; }
+    if side==1 { follow(choice); return 0; }
+    let caller=relative(sym,0,choice);
+    if depth>0 && trail[depth-1]==caller { back(); return 0; }
+    root(caller);
+    while choice+1<degree[caller] && relative(caller,1,choice)!=sym { choice=choice+1; }
+    reveal();
+    return 0;
+  }
+
+  proc moveBy(delta) {
+    if finding==1 { pick=high(0,low(found-1,pick+delta)); return 0; }
+    if detail==1 {
+      let n=sizeOf(trail[depth],side);
+      choice=high(0,low(n-1,choice+delta));
+      reveal();
+    } else {
+      if depth==0 {
+        if delta>0 { follow(0); }
+        return 0;
+      }
+      let sym=trail[depth-1];
+      let index=high(0,low(degree[sym]-1,rank[depth]+delta));
+      rank[depth]=index;
+      trail[depth]=relative(sym,1,index);
+      focusSymbol();
+    }
+    return 0;
+  }
+
+  # Arrow keys and vi keys share the same navigation state.
+  proc key(c) {
+    dirty=1;
+    if c==3 { quit=1; return 0; }
+    if help==1 { help=0; return 0; }
+    if finding==0 {
+      if c==113 { quit=1; return 0; }
+      if c==63 { help=1; return 0; }
+      if c==306 || c==21 { scroll=high(0,scroll-high(1,rows-11)); return 0; }
+      if c==307 || c==4 { scroll=scroll+high(1,rows-11); return 0; }
+      if c==91 { slide=high(0,slide-12); return 0; }
+      if c==93 { slide=low(len(data),slide+12); return 0; }
+      if c==118 { compareVersions(); return 0; }
+      if comparing==1 {
+        if c==27 || c==32 || c==98 { compareVersions(); }
+        if c==300 || c==107 { scroll=high(0,scroll-1); }
+        if c==301 || c==106 { scroll=scroll+1; }
+        return 0;
+      }
+      if c==112 {
+        if pinned==trail[depth] { pinned=0; } else { pinned=trail[depth]; }
+        return 0;
+      }
+    }
+    if c==300 || c==301 || (finding==0 && (c==106 || c==107)) {
+      if c==300 || c==107 { moveBy(-1); }
+      else { moveBy(1); }
+      return 0;
+    }
+    if finding==1 {
+      if c==27 { finding=0; return 0; }
+      if c==13 || c==10 {
+        if found>0 { root(hits[pick]); finding=0; }
+        return 0;
+      }
+      if c==127 || c==8 { typed=high(0,typed-1); search(); }
+      if c>=32 && c<127 && typed<len(query) {
+        query[typed]=c;
+        typed=typed+1;
+        search();
+      }
+      return 0;
+    }
+    if c==47 { finding=1; typed=0; search(); }
+    if c==32 { detail=1-detail; }
+    if c==27 {
+      if detail==1 { detail=0; } else { back(); }
+    }
+    if c==98 || c==127 || c==8 { back(); }
+    if c==13 || c==10 {
+      if detail==0 { detail=1; } else { openChoice(); }
+    }
+    if c==9 { detail=1; side=1-side; choice=0; reveal(); }
+    if c==304 || c==103 { root(home); }
+    if c==305 || c==71 { moveBy(65536); }
+    if c==302 || c==108 || c==303 || c==104 {
+      var dirKey=0;
+      if c==302 || c==108 { dirKey=1; }
+      if detail==1 {
+        if side!=dirKey { side=dirKey; choice=0; reveal(); }
+        else { openChoice(); }
+      } else {
+        if dirKey==1 { follow(0); } else { back(); }
+      }
+    }
+    return 0;
+  }
+
+  # The only subprocess is stty. It inherits the input terminal and
+  # writes a small reply to its own pipe. No shell interprets paths.
+  proc fieldEnd(n) { specbuf[n]=0; return n+1; }
+
+  proc stty(mode) {
+    var n=fieldEnd(put(specbuf,0,"/usr/bin/stty"));
+    if mode==0 { n=fieldEnd(put(specbuf,n,"-g")); }
+    if mode==1 { n=fieldEnd(put(specbuf,n,"size")); }
+    if mode==2 {
+      n=fieldEnd(put(specbuf,n,"-echo"));
+      n=fieldEnd(put(specbuf,n,"-icanon"));
+      n=fieldEnd(put(specbuf,n,"-isig"));
+      n=fieldEnd(put(specbuf,n,"-ixon"));
+      n=fieldEnd(put(specbuf,n,"-iexten"));
+      n=fieldEnd(put(specbuf,n,"min"));
+      n=fieldEnd(put(specbuf,n,"1"));
+      n=fieldEnd(put(specbuf,n,"time"));
+      n=fieldEnd(put(specbuf,n,"0"));
+    }
+    if mode==3 {
+      copybytes(specbuf,n,saved,0,savedSize);
+      n=fieldEnd(n+savedSize);
+    }
+    try let pid=spawn(specbuf,n,18,pipes) else { return -1; }
+    var got=0;
+    var more=1;
+    while more>0 && got<len(reply) {
+      try let chunk=read(pipes[2],reply,got,len(reply)-got) else { return -1; }
+      got=got+chunk;
+      more=chunk;
+    }
+    try close(pipes[2]) else { return -1; }
+    try let status=reap(pid,1) else { return -1; }
+    if status!=0 || got==len(reply) { return -1; }
+    if got>0 && reply[got-1]==10 { got=got-1; }
+    return got;
+  }
+
+  # Read rows then columns. Bound the size of the drawing surface.
+  proc dimensions() {
+    let n=stty(1);
+    if n<=0 { return 0; }
+    let pos=findbyte(reply,0,n,32);
+    if pos==n { return 0; }
+    try let h=parse64(reply,0,pos) else { return 0; }
+    try let w=parse64(reply,pos+1,n-pos-1) else { return 0; }
+    if w>0 && h>0 { rows=low(h,100); cols=low(w,300); }
+    redraw=1;
+    dirty=1;
+    return 0;
+  }
+
+  # Return the cursor and main screen to the shell on exit.
+  proc terminal(enter) {
+    filled=0;
+    escape();
+    if enter==1 {
+      filled=put(frame,filled,"[?1049h");
+      escape();
+      filled=put(frame,filled,"[?25l");
+    } else {
+      filled=put(frame,filled,"[0m");
+      escape();
+      filled=put(frame,filled,"[?25h");
+      escape();
+      filled=put(frame,filled,"[?1049l");
+    }
+    try write(1,frame,0,filled) else { return 1; }
+    return 0;
+  }
+
+  # Decode cursor keys even when a terminal splits an escape sequence
+  # between reads. A lone Escape gets a short disambiguation window.
+  proc interact() {
+    var state=0;
+    var code=0;
+    while quit==0 {
+      if dirty==1 { draw(); }
+      if quit==1 { return 1; }
+      if state!=0 {
+        try let ready=waitfds(waiting,1,0,40) else { return 1; }
+        if ready==0 { key(27); state=0; }
+      }
+      if dirty==1 { draw(); }
+      if quit==1 { return 1; }
+      try let n=read(0,input,0,len(input)) else { return 1; }
+      if n==0 { return 0; }
+      var i=0;
+      while i<n && quit==0 {
+        let c=input[i];
+        if state==1 && c!=91 && c!=79 { key(27); state=0; }
+        if state==0 {
+          if c==27 { state=1; }
+          else { if c==12 { dimensions(); } else { key(c); } }
+        } else {
+          if state==1 { state=2; code=0; }
+          else {
+            if digit(c)==1 { code=low(999,10*code+c-48); }
+            if c>=64 && c<=126 {
+              if c>=65 && c<=68 { key(300+c-65); }
+              if c==72 || (c==126 && code==1) { key(304); }
+              if c==70 || (c==126 && code==4) { key(305); }
+              if c==126 && code==5 { key(306); }
+              if c==126 && code==6 { key(307); }
+              if c==90 { key(9); }
+              state=0;
+            }
+          }
+        }
+        i=i+1;
+      }
+    }
+    return 0;
+  }
+
+  # Index the project once. Then the terminal can navigate either
+  # direction without opening the source files again.
+  proc main() {
+    if collect()!=0 { return 0; }
+    buildIndex();
+    if listing==1 { listGraph(); return 0; }
+    root(home);
+    savedSize=stty(0);
+    if savedSize<1 { fail("lens: open an interactive terminal with stty or use --list"); }
+    copybytes(saved,0,reply,0,savedSize);
+    rows=24;
+    cols=80;
+    dimensions();
+    dirty=1;
+    if stty(2)<0 {
+      if stty(3)<0 { warn("lens: could not restore terminal"); }
+      fail("lens: could not enter keyboard mode");
+    }
+    var status=1;
+    if terminal(1)==0 { status=interact(); }
+    let restored=stty(3);
+    if terminal(0)!=0 || restored<0 { return 1; }
+    return status;
+  }
+}

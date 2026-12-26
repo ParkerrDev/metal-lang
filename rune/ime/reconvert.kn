@@ -1,0 +1,77 @@
+  # Paragraph bounds for TextEdit.ime_text. The selection can cross LF.
+  proc ime_before(a) {
+    var p = a;
+    while p > 0 && a-p < 1024 && gb_text[p-1] != 10 { p = p-1; }
+    while p < a && ime_cont(a,p) == 1 { p = p+1; }
+    return p;
+  }
+
+  proc ime_after(n,b) {
+    var p = b;
+    while p < n && p-b < 1024 && gb_text[p] != 10 { p = p+1; }
+    while p > b && ime_cont(n,p) == 1 { p = p-1; }
+    return p;
+  }
+
+  # A word at the caret uses the containing nonblank UAX #29 segment.
+  # Select Word's affinity for an adjacent word does not apply here.
+  proc ime_word(start,end,at,version) {
+    let size_ = end-start;
+    if size_ > len(wd_text) { return 0; }
+    copybytes(wd_text,0,gb_text,start,size_);
+    let count = wd_decode(size_,at,version);
+    var i = 0;
+    while i < count {
+      let stop = wd_segment(i,count,version);
+      if at < wd_chars[stop].start {
+        var j = i;
+        while j < stop && wd_chars[j].kind == 1 { j = j+1; }
+        if j < stop {
+          store32(ime_feed,8,wd_chars[i].start);
+          store32(ime_feed,12,wd_chars[stop].start);
+        }
+        return 1;
+      }
+      i = stop;
+    }
+    return 1;
+  }
+
+  proc ime_units(start,end) {
+    var p = start;
+    var units = 0;
+    while p < end {
+      if gb_text[p] >= 240 { units = units+1; }
+      if ime_cont(end,p) == 0 { units = units+1; }
+      p = p+1;
+    }
+    return units;
+  }
+
+  # Input is validated UTF-8 in gb_text. Publish byte bounds, relative
+  # target and both Windows UTF-16 ranges only on success.
+  proc ime_reconvert(n,a,b,version,secure,composing) {
+    if secure != 0 || composing != 0 || n < 0 || n > len(gb_text) ||
+       a < 0 || b < a || b > n || (version != 17 && version != 18) ||
+       ime_cont(n,a) == 1 || ime_cont(n,b) == 1 { return 0; }
+    let start = ime_before(a);
+    let end = ime_after(n,b);
+    store32(ime_feed,0,start);
+    store32(ime_feed,4,end);
+    store32(ime_feed,8,a-start);
+    store32(ime_feed,12,b-start);
+    if a == b && ime_word(start,end,a-start,version) == 0 { return 0; }
+    let x = start+load32(ime_feed,8);
+    let y = start+load32(ime_feed,12);
+    store32(ime_feed,16,ime_units(start,x));
+    store32(ime_feed,20,ime_units(x,y));
+    store32(ime_feed,24,ime_units(start,b));
+    return 1;
+  }
+
+  proc ime_clamp(n,p) {
+    if p >= n { return n; }
+    var at = p;
+    while at > 0 && ime_cont(n,at) == 1 { at = at-1; }
+    return at;
+  }

@@ -10,6 +10,77 @@ proc_begin:
     .long .Lproc_wait - proc_begin
     .long .Lproc_clock - proc_begin
     .long .Lproc_getenv - proc_begin
+    .long .Lproc_unix - proc_begin
+    .long .Lproc_tty - proc_begin
+    .long .Lproc_cloexec - proc_begin
+    .long .Lproc_connect - proc_begin
+    .long .Lproc_memoryfile - proc_begin
+    .long .Lproc_sendfd - proc_begin
+    .long .Lproc_recvfds - proc_begin
+    .long .Lproc_pipefds - proc_begin
+
+# pipe2 with O_CLOEXEC. Publish the two descriptors only on success.
+.Lproc_pipefds:
+    cmp rsi,2
+    jb .Lproc_invalid
+    mov r8,rdi
+    sub rsp,16
+    mov rdi,rsp
+    mov esi,0x80000
+    mov eax,293
+    syscall
+    test rax,rax
+    js 1f
+    mov edx,[rsp]
+    mov [r8],rdx
+    mov edx,[rsp+4]
+    mov [r8+8],rdx
+1:  add rsp,16
+    ret
+
+# fcntl(fd, F_SETFD, FD_CLOEXEC)
+.Lproc_cloexec:
+    cmp rdi, 0x7fffffff
+    ja .Lproc_invalid
+    mov esi, 2
+    mov edx, 1
+    mov eax, 72
+    syscall
+    ret
+
+
+# TIOCGWINSZ returns unsigned rows and columns before pixel dimensions.
+.Lproc_tty:
+    cmp rdi, 0x7fffffff
+    ja .Lproc_invalid
+    sub rsp, 16
+    mov esi, 0x5413
+    mov rdx, rsp
+    mov eax, 16
+    syscall
+    test rax, rax
+    js 1f
+    mov eax, [rsp]
+1:  add rsp, 16
+    ret
+
+
+# CLOCK_REALTIME seconds. Reserve negative results for errors.
+.Lproc_unix:
+    sub rsp, 16
+    xor edi, edi
+    mov rsi, rsp
+    mov eax, 228
+    syscall
+    test rax, rax
+    js 1f
+    mov rax, [rsp]
+    test rax, rax
+    jns 1f
+    mov rax, -75
+1:  add rsp, 16
+    ret
+
 
 .Lproc_invalid:
     mov rax, -22
@@ -784,4 +855,191 @@ proc_begin:
     ret
 .Ldevnull:
     .asciz "/dev/null"
+# AF_UNIX stream at an absolute pathname. Keep connect nonblocking even
+# when the listener has exhausted its queue. No abstract socket names.
+.Lproc_connect:
+    cmp rdx,rsi
+    ja .Lproc_invalid
+    cmp rdx,107
+    ja .Lproc_invalid
+    test rdx,rdx
+    jz .Lproc_invalid
+    cmp byte ptr [rdi],47
+    jne .Lproc_invalid
+    sub rsp,112
+    mov word ptr [rsp],1
+    xor ecx,ecx
+1:  mov al,[rdi+rcx]
+    test al,al
+    jz 3f
+    mov [rsp+rcx+2],al
+    inc rcx
+    cmp rcx,rdx
+    jb 1b
+    mov byte ptr [rsp+rcx+2],0
+    lea r8,[rdx+3]
+    mov edi,1
+    mov esi,0x80801
+    xor edx,edx
+    mov eax,41
+    syscall
+    test rax,rax
+    js 4f
+    mov rdi,rax
+    mov rsi,rsp
+    mov rdx,r8
+    mov eax,42
+    syscall
+    test rax,rax
+    js 2f
+    mov rax,rdi
+    jmp 4f
+2:  mov r8,rax
+    mov eax,3
+    syscall
+    mov rax,r8
+    jmp 4f
+3:  mov rax,-22
+4:  add rsp,112
+    ret
+
+# Anonymous, close-on-exec memory file. The optional name is empty.
+.Lproc_memoryfile:
+    push 0
+    mov rdi,rsp
+    mov esi,1
+    mov eax,319
+    syscall
+    add rsp,8
+    ret
+
+# sendmsg(socket, &msg, MSG_NOSIGNAL), one descriptor and one iovec.
+# Stack layout: msghdr at 0, iovec at 56, cmsghdr at 72.
+.Lproc_sendfd:
+    cmp rdi,0x7fffffff
+    ja .Lproc_invalid
+    cmp rsi,0x7fffffff
+    ja .Lproc_invalid
+    cmp r8,rcx
+    ja .Lproc_invalid
+    test r8,r8
+    jle .Lproc_invalid
+    cmp r8,4096
+    ja .Lproc_invalid
+    sub rsp,96
+    xor eax,eax
+    mov [rsp],rax
+    mov [rsp+8],rax
+    mov [rsp+48],rax
+    mov [rsp+56],rdx
+    mov [rsp+64],r8
+    lea r9,[rsp+56]
+    mov [rsp+16],r9
+    mov qword ptr [rsp+24],1
+    lea r9,[rsp+72]
+    mov [rsp+32],r9
+    mov qword ptr [rsp+40],24
+    mov qword ptr [rsp+72],20
+    mov dword ptr [rsp+80],1
+    mov dword ptr [rsp+84],1
+    mov [rsp+88],rsi
+    mov rsi,rsp
+    mov edx,0x4000
+    mov eax,46
+    syscall
+    add rsp,96
+    ret
+
+# recvmsg on a local stream. msghdr, iovec, 1040 control bytes, output.
+# The kernel supplies cmsghdr boundaries. Ignore non-rights messages.
+.Lproc_recvfds:
+    cmp rdi,0x7fffffff
+    ja .Lproc_invalid
+    cmp r9,10
+    jb .Lproc_invalid
+    mov qword ptr [r8],0
+    cmp rcx,rdx
+    ja .Lproc_invalid
+    test rcx,rcx
+    jle .Lproc_invalid
+    sub rsp,1136
+    xor eax,eax
+    mov [rsp],rax
+    mov [rsp+8],rax
+    mov [rsp+48],rax
+    mov [rsp+56],rsi
+    mov [rsp+64],rcx
+    mov [rsp+1120],r8
+    lea r9,[rsp+56]
+    mov [rsp+16],r9
+    mov qword ptr [rsp+24],1
+    lea r9,[rsp+72]
+    mov [rsp+32],r9
+    mov qword ptr [rsp+40],1040
+    mov rsi,rsp
+    mov edx,0x40000000
+    mov eax,47
+    syscall
+    test rax,rax
+    js 7f
+    mov r9,rax
+    mov r8,[rsp+1120]
+    lea rsi,[rsp+72]
+    mov rdx,[rsp+40]
+    add rdx,rsi
+    xor ecx,ecx
+1:  lea rdi,[rsi+16]
+    cmp rdi,rdx
+    ja 4f
+    mov r10,[rsi]
+    cmp r10,16
+    jb 5f
+    add r10,rsi
+    cmp r10,rdx
+    ja 5f
+    cmp dword ptr [rsi+8],1
+    jne 3f
+    cmp dword ptr [rsi+12],1
+    jne 3f
+2:  cmp rdi,r10
+    jae 3f
+    mov eax,[rdi]
+    cmp rcx,8
+    jb 9f
+    # Receive the full SCM_MAX_FD range even on emulators that can lose
+    # MSG_CTRUNC. Discard excess descriptors and reject the entire set.
+    or byte ptr [rsp+48],8
+    push rdi
+    push rcx
+    mov edi,eax
+    mov eax,3
+    syscall
+    pop rcx
+    pop rdi
+    jmp 10f
+9:  inc rcx
+    mov [r8+8*rcx],rax
+10:
+    add rdi,4
+    jmp 2b
+3:  lea rsi,[r10+7]
+    and rsi,-8
+    jmp 1b
+4:  test byte ptr [rsp+48],40
+    jnz 5f
+    mov [r8],rcx
+    mov rax,r9
+    jmp 7f
+5:  mov r9,rcx
+6:  test r9,r9
+    jz 8f
+    mov rdi,[r8+8*r9]
+    mov eax,3
+    syscall
+    dec r9
+    jmp 6b
+8:  mov rax,-90
+7:  add rsp,1136
+    ret
+
 proc_end:

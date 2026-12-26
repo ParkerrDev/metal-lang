@@ -1,0 +1,153 @@
+  proc md_scheme(p,e) {
+    if p+4<=e && ar[p]==119 && ar[p+1]==119 && ar[p+2]==119 && ar[p+3]==46 { return 4; }
+    if p+7>e || (ar[p]!=72 && ar[p]!=104) { return 0; }
+    if (ar[p+1]!=84 && ar[p+1]!=116) || (ar[p+2]!=84 && ar[p+2]!=116) ||
+       (ar[p+3]!=80 && ar[p+3]!=112) { return 0; }
+    var q=p+4;
+    if ar[q]==83 || ar[q]==115 { q=q+1; }
+    if q+3>e || ar[q]!=58 || ar[q+1]!=47 || ar[q+2]!=47 { return 0; }
+    return q+3-p;
+  }
+
+  proc md_valid_prev(s,p,n) {
+    if p==s { return 1; }
+    let c=ar[p-1];
+    if md_alnum(c)==1 { return 0; }
+    if n==4 && (c==95 || c==46 || c==64 || c==47) { return 0; }
+    if p>=s+2 && ar[p-2]==93 && c==40 { return 0; }
+    if p>=s+3 && ar[p-3]==93 && ar[p-2]==40 && c==60 { return 0; }
+    return 1;
+  }
+
+  proc md_domain(s,e,www) {
+    if s>=e || md_alnum(ar[s])==0 { return 0; }
+    var p=s;
+    var dots=0;
+    var under=-2;
+    while p<e && ar[p]!=47 && ar[p]!=63 && ar[p]!=35 && ar[p]!=58 {
+      let c=ar[p];
+      if c==46 {
+        if ar[p-1]==46 { return 0; }
+        dots=dots+1;
+      }
+      if c==95 { under=dots; }
+      if md_alnum(c)==0 && c!=45 && c!=46 && c!=95 { return 0; }
+      p=p+1;
+    }
+    if ar[p-1]==46 || ar[p-1]==45 || (www==1 && dots==0) { return 0; }
+    if dots>0 && dots-under<2 { return 0; }
+    if p<e && ar[p]==58 {
+      p=p+1;
+      let first=p;
+      while p<e && ar[p]>=48 && ar[p]<=57 { p=p+1; }
+      if p==first || (p<e && ar[p]!=47 && ar[p]!=63 && ar[p]!=35) { return 0; }
+    }
+    return 1;
+  }
+
+  # Count unmatched closing brackets once, even on long punctuation tails.
+  proc md_trim_url(s,e) {
+    var round_=0;
+    var square=0;
+    var brace=0;
+    var q=s;
+    while q<e {
+      let c=ar[q];
+      if c==40 { round_=round_+1; }
+      if c==41 { round_=round_-1; }
+      if c==91 { square=square+1; }
+      if c==93 { square=square-1; }
+      if c==123 { brace=brace+1; }
+      if c==125 { brace=brace-1; }
+      q=q+1;
+    }
+    while q>s {
+      let c=ar[q-1];
+      if md_url_tail(c)==0 {
+        if c==41 && round_<0 { round_=round_+1; }
+        else { if c==93 && square<0 { square=square+1; }
+        else { if c==125 && brace<0 { brace=brace+1; }
+        else {
+          if c!=59 { return q; }
+          var a=q-1;
+          while a>s && md_alnum(ar[a-1])==1 { a=a-1; }
+          if a>s && a<q-1 && ar[a-1]==38 { q=a; }
+        } } }
+      }
+      q=q-1;
+    }
+    return q;
+  }
+
+  # A tag's attributes are outside prose. A colon after the name
+  # belongs to a URI instead. Stop at the next candidate on broken input.
+  proc md_tag_stop(p,e) {
+    var q=p+1;
+    if q>=e || md_alpha(ar[q])==0 { return p+1; }
+    while q<e && (md_alnum(ar[q])==1 || ar[q]==45) { q=q+1; }
+    if q>=e || ar[q]>32 { return p+1; }
+    var quote=0;
+    while q<e {
+      let c=ar[q];
+      if c==60 { return q; }
+      if quote==0 {
+        if c==62 { return q+1; }
+        if c==34 || c==39 { quote=c; }
+      } else { if c==quote { quote=0; } }
+      q=q+1;
+    }
+    return p+1;
+  }
+
+  # Before trimming a suffix, reject embedded punctuation in a host.
+  # Repeated invalid www. prefixes must not rescan the rest of the line.
+  proc md_possible_host(p_,stop,last_word) {
+    var p=p_;
+    while p<last_word {
+      let c=ar[p];
+      if c==47 || c==35 || c==63 { return 1; }
+      if c==58 {
+        if p+1>=stop || ar[p+1]<48 || ar[p+1]>57 { return 0; }
+      } else {
+        if md_alnum(c)==0 && c!=46 && c!=45 && c!=95 && c!=38 { return 0; }
+      }
+      p=p+1;
+    }
+    return 1;
+  }
+
+  # Search a displayed UTF-8 segment outside code and existing links.
+  # s is the paragraph start. Reuse the terminator on rejected hosts.
+  proc md_bare(s,first,e) {
+    var p=first;
+    var stop=first;
+    var last_word=first;
+    while p<e {
+      let n=md_scheme(p,e);
+      if n==0 {
+        if ar[p]==60 { p=md_tag_stop(p,e); }
+        else { p=p+1; }
+      }
+      else {
+        if md_valid_prev(s,p,n)==1 {
+          if stop<=p {
+            stop=p+n;
+            last_word=stop;
+            while stop<e && md_terminator(md_scalar(stop))==0 {
+              if md_alnum(ar[stop])==1 { last_word=stop; }
+              stop=stop+1;
+              while stop<e && ar[stop]>=128 && ar[stop]<192 { stop=stop+1; }
+            }
+          }
+          md_www=0;
+          if n==4 { md_www=1; }
+          if md_possible_host(p+n,stop,last_word)==1 {
+            md_bare_end=md_trim_url(p+n,stop);
+            if md_domain(p+n,md_bare_end,md_www)==1 { return p; }
+          }
+        }
+        p=p+n;
+      }
+    }
+    return e;
+  }
