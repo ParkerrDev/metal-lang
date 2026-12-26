@@ -509,22 +509,18 @@ t_order_store:
     mov rax,[r15+rax*8+0x10000]
 .endm
 .Lshift_reference:
+    # The short circuit in .Lte_chain preserves the comparison flags
+    # on both paths to the final conditional jump.
     mov rax,r8
     cmp rax,0
-    setg al
-    movzx eax,al
-    test rax,rax
-    .byte 0x0f,0x84
+    .byte 0x0f,0x8e
     .long .Lshift_join-.-4
     shift_field first,reference
     shift_read
     cmp rax,r8
     shift_field value,reference,1
-    setg al
-    movzx eax,al
 .Lshift_join:
-    test rax,rax
-    .byte 0x0f,0x84
+    .byte 0x0f,0x8e
     .long 0
 .Lshift_body:
     shift_read
