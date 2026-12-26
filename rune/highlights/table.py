@@ -1,12 +1,13 @@
 """Lower the pinned Highlights lexer into fixed register instructions."""
 from hashlib import sha256
 from pathlib import Path
+import os
 import re
 from struct import pack, pack_into
 from subprocess import check_output
 
 HERE = Path(__file__).parent
-MODULE = HERE.parents[1]/".research/rune/crates/rune-highlights/vendor/highlights.wasm"
+MODULE = Path(os.environ.get("RUNE_ROOT", HERE.parents[1] / ".research/rune")) / "crates/rune-highlights/vendor/highlights.wasm"
 DIGEST = "cf5fc4d83e7c1ddab19d163de096f787f87efe61504909aa469434f61ef51e2e"
 OPS = """move constant get set jump true false table call indirect return select
 i32.add i32.sub i32.mul i32.and i32.or i32.xor i32.shl i32.shr_u i32.shr_s i32.rotl

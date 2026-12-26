@@ -1,10 +1,11 @@
 """Freeze the fallback lexer's word lists and Unicode 17 identifier classes."""
 from pathlib import Path
+import os
 import re
 from subprocess import check_output
 
 HERE = Path(__file__).parent
-SOURCE = HERE.parents[1]/".research/rune/crates/rune-highlights/src/auto.rs"
+SOURCE = Path(os.environ.get("RUNE_ROOT", HERE.parents[1] / ".research/rune")) / "crates/rune-highlights/src/auto.rs"
 
 
 def groups():
