@@ -7,7 +7,7 @@ tokens into the intermediate program.
 """
 import re
 
-TOKENS = re.compile(r'//[^\n]*|\s+|[a-zA-Z_]\w*|\d+(?:\.\d+f(?:32|64)|u)?|'
+TOKENS = re.compile(r'(?://|#)[^\n]*|\s+|[a-zA-Z_]\w*|\d+(?:\.\d+f(?:32|64)|u)?|'
                     r'==|!=|<=|>=|&&|\|\||[][(){}:;,=+*/%<>!-]', re.ASCII)
 PREC = {op: level for level, ops in enumerate(
     ('||', '&&', '== != < > <= >=', '+ -', '* / %'), 1) for op in ops.split()}
@@ -23,7 +23,7 @@ def tokens(text):
         value = match.group()
         if value.strip() == '// @vectorize':
             yield '@vectorize'
-        elif not value.isspace() and not value.startswith('//'):
+        elif not value.isspace() and not value.startswith(('//', '#')):
             yield value
     if offset != len(text):
         raise ValueError('unexpected trailing input')
@@ -209,9 +209,18 @@ class Lower:
                 base = 'b' if ty=='byte' else 's'
                 self.emit(f'{base}->g_{name}[{index}]={value};')
             else:
-                target = self.variable(name)[1]
-                self.take('=')
-                self.emit(f'{target}={self.expr()[1]};')
+                ty, target = self.variable(name)
+                if self.accept('='):
+                    value = self.expr()
+                else:
+                    op = self.take()
+                    if op not in ('+', '-', '*', '/', '%'):
+                        raise ValueError(f'expected assignment, got {op}')
+                    self.take('=')
+                    # Calls on the right may write the same global.
+                    left = self.temp(ty, target)
+                    value = self.binary(op, left, self.expr())
+                self.emit(f'{target}={value[1]};')
         self.take(';')
 
     def expr(self, minimum=1):

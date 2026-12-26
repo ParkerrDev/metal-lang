@@ -1,5 +1,23 @@
 # Metal tasks
 
+In a task, these words are reserved. Use a different name for a variable or procedure.
+
+```text
+arg argc asm b3compress bearer bit bitcast_i64 bitcast_u64 bnot bor both buf bxor byte bytes
+childdir childdisk childmeta claimpair cloexec close cmpbytes copybytes copyrows count32
+countbyte crcbytes create def dir dirmeta dirrecord diskmeta dropbefore else ens entries
+enum errno f32 f64 fail false fdmark filemark findbyte findbytes findpair findrun fn fold
+from_bits32 from_bits64 get32 get32s getenv huffread i64 if in inv is isfinite isnan json
+jsonmap jsonwrite keep kill law len let load32 load64 localconnect lock map32 match
+memoryfile meta mkdir monotonic net never number offer open openplain ordered parse64
+parse64s passfd pipefds pipepool poll pool proc prove put put32 put32s putnum radix64 raw
+read realuid reap recvfds rename rename_new req reset32 resize return rfindbyte rmdir
+sadbytes say searchdir secret seek sendfd shl shr spawn sqrt store32 store64 sum64 sumjobs
+sync target to_bits true try ttyget ttyset ttysize ttywatch u64 unixseconds unlink ushr utf8
+var waitfds warn watch while words wordspans workers wrap_add wrap_mul wrap_sub wrap_sum64
+write writebatch xxhstripes zstdseq
+```
+
 Use a task for command-line programs that work with byte streams. A task ends a compilation unit. The compiler requires explicit I/O authority and rejects raw instructions, separate laws files, SMT export and strict releases for this form. It checks any pure helpers before publishing the task. The task body has structural and dynamic checks. Its control flow and effects still require independent verification.
 
 ```metal

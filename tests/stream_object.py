@@ -77,6 +77,16 @@ PROGRAM = """task {
       i=0;
       while i<n { store32(out,4*i,i64(to_bits(a[i]))); i=i+1; }
     }
+    # The right hand side can update the same global.
+    if op==10 {
+      calls=2;
+      calls+=nextval()*2;
+      var v=calls;
+      v-=1+2; v*=3; v/=2; v%=5; # value is 2
+      store32(out,0,v);
+    }
+    if op==11 { var v=n; v/=n; store32(out,0,v); }
+    if op==12 { var v=n; v+=9223372036854775807; store32(out,0,v); }
     write(1,out,0,512);
     return 0;
   }
@@ -91,13 +101,15 @@ def main():
         cases = [(1,0,512),(1,0,512),(8,0,512),(8,1,512),(2,4,512)]
         cases += [(6,v,512) for v in (0,1,0x80000000,0xff800000,0x7fa12345)]
         cases += [(9,n,512) for n in (0,1,3,4,7,8,9,127,128)]
+        cases.append((10,0,512))
         expected = list(execute(reference,cases))
         assert all(status==0 for status,_,_ in expected)
+        assert expected[-1][2][:4] == struct.pack("<I", 2)
         assert list(execute(fast,cases)) == expected
-        for bad in [(2,2,512),(3,509,512),(4,4,512),(5,2,512),(7,3,512),(9,8,511)]:
+        for bad in [(2,2,512),(3,509,512),(4,4,512),(5,2,512),(7,3,512),(9,8,511),(11,0,512),(12,1,512)]:
             for engine in (reference,fast):
                 assert next(execute(engine,[bad]))[0] == 2, bad
-        print(f'{len(cases)} stateful stream comparisons and 6 fault controls passed')
+        print(f'{len(cases)} stateful stream comparisons and 8 fault controls passed')
 
 
 if __name__ == '__main__':

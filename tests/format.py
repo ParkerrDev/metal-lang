@@ -269,7 +269,7 @@ fn main() = match (K.X) {
                         flags.append("--io")
                         if path.stem == "save":
                             flags.append("--files")
-                        if path.stem == "spawn":
+                        if path.stem in ("spawn", "lens"):
                             flags.append("--spawn")
                         if path.stem in ("lfind", "lgrep", "workers", "pool"):
                             flags.append("--workers")

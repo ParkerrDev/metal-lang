@@ -104,7 +104,7 @@ class LensTests(unittest.TestCase):
         ])
 
     def test_self_and_pig(self):
-        result = run("--list", ROOT / "utilities/lens.kn", ROOT / "docs/bank/pig.kn")
+        result = run("--list", ROOT / "utilities/lens.kn", ROOT / "tests/lens-pig.kn")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b" fn main oval sq\n", result.stdout)
         self.assertIn(b" proc main collect buildIndex", result.stdout)

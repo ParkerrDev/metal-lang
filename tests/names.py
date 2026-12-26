@@ -82,6 +82,19 @@ def scopes():
 
 
 class Names(unittest.TestCase):
+    def test_reserved_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "reserved.metl"
+            for word in ("resize", "sync", "target", "open", "spawn", "words", "if", "1", "=", ""):
+                source.write_text("task {\nproc " + word + "() { return 0; } }")
+                result = subprocess.run([ROOT/"kern", "--json", "check", source, "--io"],
+                                        capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                error = json.loads(result.stderr)
+                self.assertEqual((error["line"], error["code"]), (2, "E03"))
+                message = word + " is reserved" if word.isalpha() else "expected a name"
+                self.assertEqual(error["message"], message)
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)

@@ -70,7 +70,24 @@ name:
     call next
     pop rax
     ret
-1:  error "E03 expected a name"
+1:  # Only keyword tokens have a current, prefixed identifier here.
+    cmp qword ptr [tok],FN
+    jb .Lmissing_name
+    cmp qword ptr [tok],MATCH
+    jbe .Lreserved_name
+    cmp qword ptr [tok],offset T_BUF
+    jb .Lmissing_name
+.Lreserved_name:
+    mov r8,[lexeme]
+    add r8,2
+    cat rax,reserved_prefix,r8,reserved_suffix
+    mov rdi,rax
+    jmp fail
+.Lmissing_name:
+    error "E03 expected a name"
+str reserved_prefix, "E03 "
+str reserved_suffix, " is reserved"
+
 next:
     mov rax,[here]
     mov [last_line],rax
