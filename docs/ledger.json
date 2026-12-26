@@ -33805,7 +33805,7 @@
     "task": {
       "label": "Task and I/O rules",
       "path": "docs/tasks.md",
-      "sha256": "4f4caea5097727abcff685268dc11b2de86c6b1b76ca63694c2a33705ce1f09d"
+      "sha256": "771227f69210d1b23a8820f36b530e738f5cb6447d570bd2923e7da95357c369"
     },
     "network": {
       "label": "Transfer client limits",
@@ -34195,7 +34195,7 @@
     "namesTests": {
       "label": "Visibility, capacity and cross-target name checks",
       "path": "tests/names.py",
-      "sha256": "ccd3386937734b2ade294786311caa43aa2bac24dce3d92d519116db62bda251"
+      "sha256": "b05b58ca8f384c4b0d633353908c9c0da8a6a3284f6633e1549bea75ebe54510"
     },
     "namesAsm": {
       "label": "Scope and lexer test harness",
@@ -40280,7 +40280,7 @@
     "rotation": {
       "label": "Loop comparison and branch emission",
       "path": "src/task_repeat.s",
-      "sha256": "e377807b24c95e1ae53cf0691de8e6f1400daad4b29e0b84283f79ff426c631c"
+      "sha256": "f77a6bd9325982f5def6bafaf17d66cd915bdb899f14e9a4ebf26714e2641aee"
     },
     "power": {
       "label": "Division by constant powers of two",

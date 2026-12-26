@@ -9,7 +9,7 @@ The website serves these files locally. The navigation uses the white [GitHub In
 * The SVGs for C, Rust, Zig, Swift, JavaScript, Deno, Bun, Node.js, PHP, Python, Ruby, Lua, Haskell, Elixir, R, Julia and Dart come from the [Devicon project](https://github.com/devicons/devicon/tree/master/icons). The Go wordmark and plain Objective-C and Rails SVGs come from the same project. See the [MIT license](devicon-license.txt).
 * The [C++ logo](https://github.com/isocpp/logos/blob/master/cpp_logo.svg) is a trademark of the [Standard C++ Foundation](https://isocpp.org/home/terms-of-use).
 * The [Bend](https://bend-lang.com/), [Blood](https://blood-lang.org/favicon.svg), [Lean](https://lean-lang.org/static/apple-touch-icon.png) and [Zero](https://zerolang.ai/favicon.ico) marks come from their project sites.
-* The x86-64, Mk and CleverLang icons use the existing [race artwork](../race-icons.png). Metal uses its [site mark](../mark.svg).
+* The x86-64 and Mk icons use the existing [race artwork](../race-icons.png). Metal uses its [site mark](../mark.svg).
 * [D](https://dlang.org/favicon.ico) and [Mojo](https://mojolang.org/img/favicon.ico) use their project icons. HolyC uses the [HolyC Linux port logo](https://holyc-lang.com/img/holyc-logo.png) and Cobalt uses the [project avatar](https://github.com/cobalt-language).
 * [Alien](https://github.com/alienlang/alien/blob/90471fcc6b95c74dc9554c997d45f861368291c5/docs/assets/alien-logo.svg) and [Gig](https://gig-lang.org/logo.svg) use their project marks. The Gig label is shortened.
 * [Fire](https://github.com/justrach/firelang/blob/8754f218b77ac4706177c506d9daa462ad2e96ff/web/app/icon.svg) uses its site icon.
@@ -34,5 +34,6 @@ The website serves these files locally. The navigation uses the white [GitHub In
 * [Prove](https://code.botwork.se/Botwork/prove/src/commit/ba22fd6d2807337c0624b347a8018cfd7dd4077d/docs/assets/icon.png) uses the icon from its documentation, which is under the [Apache-2.0 license](https://code.botwork.se/Botwork/prove/src/commit/ba22fd6d2807337c0624b347a8018cfd7dd4077d/docs/LICENSE).
 * [Ultra](https://ultra.leostera.dev/assets/ultra.svg) uses its site icon.
 * [Odin](https://github.com/odin-lang/Odin/blob/dev-2026-12a/misc/logo-slim.png) uses the O from its logo, without the rest of the wordmark.
+* [HV](https://github.com/hlangdev/hv-lang) uses its project logo.
 
-Ada, Pascal and Tcl have local text labels in place of project logos. Astra, Clank, LLMLang, Lom, Millipede, NanoLang, Tacit and Truss use neutral text labels, because their projects publish no mark of their own. Dewdrop uses a text label because its [license](https://github.com/dewdrop-org/dewdrop) covers its icon.
+Ada, Cleverlang, Kit Lang, Pascal and Tcl have local text labels in place of project logos. Astra, Clank, LLMLang, Lom, Millipede, NanoLang, Tacit and Truss use neutral text labels, because their projects publish no mark of their own. Dewdrop uses a text label because its [license](https://github.com/dewdrop-org/dewdrop) covers its icon.

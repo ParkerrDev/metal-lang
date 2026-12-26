@@ -5,6 +5,7 @@ const languages = (() => {
     "Metal": "../mark.svg?v=183f61e9228e", Blood: "blood.svg", Bend: "bend.png", Lean: "lean.png", Zero: "zero.ico",
     Alien: "alien.svg", Gig: "gig.svg", Fire: "fire.svg", Omega: "omega.png", Koru: "koru.svg",
     Zed: "zed.png", Kova: "kova.png", Pomarlang: "pomarlang.svg",
+    Cleverlang: "cleverlang.svg", Kit: "kitlang.svg", HV: "hv.png",
     Agentica: "agentica.png", AICore: "aicore.png", AILANG: "ailang.svg", Astra: "astra.svg", Aver: "aver.svg",
     BHC: "bhc.svg", Calor: "calor.png", Clank: "clank.svg", Codong: "codong.png", Faber: "faber.svg",
     Goth: "goth.png", H0: "h0.svg", Hale: "hale.svg", Hot: "hot.svg", Intent: "intent.png", ilo: "ilo.svg", Kujo: "kujo.svg",
@@ -24,10 +25,10 @@ const languages = (() => {
     Codon: "codon.png", Scheme: "scheme.ico", Lisp: "lisp.svg",
     "Bash/Shell": "bash.svg", "F#": "fsharp.svg", "Visual Basic (.NET)": "visualbasic.svg",
     Scala: "scala.svg", AWK: "awk.svg", Vala: "vala.svg", Ada: "ada.svg", Pascal: "pascal.svg", Tcl: "tcl.svg",
-    Assembly: 1, Mk: 2, "Objective-C": "objectivec.svg", CleverLang: 19
+    Assembly: 1, Mk: 2, "Objective-C": "objectivec.svg"
   };
   const aliases = {
-    Strict: "Metal", Previous: "Metal", Prior: "Metal", Scan: "Metal", Stream: "Metal",
+    CleverLang: "Cleverlang", Strict: "Metal", Previous: "Metal", Prior: "Metal", Scan: "Metal", Stream: "Metal",
     SIMD: "Metal", Scalar: "Metal", Opt: "Metal", Default: "Metal", GCC: "C", Clang: "C",
     dust: "Rust", diskus: "Rust", dua: "Rust", ObjC: "Objective-C", ASM: "Assembly",
     "Common Lisp": "Lisp", "Visual Basic (.NET)": "Visual Basic (.NET)",
