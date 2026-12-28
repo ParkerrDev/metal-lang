@@ -254,6 +254,17 @@ def layered(path, target):
     return ["--overlay-src", path, "--tmp-overlay", target] if path.is_dir() else []
 
 
+def go_module_cache():
+    """Find the local module cache before the sandbox replaces HOME and GOPATH."""
+    if shutil.which("go"):
+        env = {**os.environ, "GOTOOLCHAIN": "local", "GOPROXY": "off"}
+        command = subprocess.run(["go", "env", "GOMODCACHE"], capture_output=True, text=True, env=env)
+        value = Path(command.stdout.strip())
+        if command.returncode == 0 and value.is_absolute() and (value / "cache/download").is_dir():
+            return value
+    return HOME / "go/pkg/mod"
+
+
 def sandbox(work, writable=(), offline=False, scratch=False):
     """bwrap arguments: the system and toolchains read-only and no home folder.
 
@@ -284,7 +295,7 @@ def sandbox(work, writable=(), offline=False, scratch=False):
         args += layered(tools, tools)
         args += layered(HOME / ".cargo/registry", work / "home/cargo/registry")
         args += layered(HOME / ".nuget/packages", work / "home/.nuget/packages")
-        args += layered(HOME / "go/pkg/mod", work / "home/go/pkg/mod")
+        args += layered(go_module_cache(), work / "home/go/pkg/mod")
     for key, value in env.items():
         args += ["--setenv", key, value]
     return [str(a) for a in args]

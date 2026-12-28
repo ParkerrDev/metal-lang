@@ -2895,6 +2895,10 @@ class Pilot(unittest.TestCase):
         raw = "https://raw.githubusercontent.com/ParkerrDev/metal-lang/master/"
         home = "https://metal-lang.org/"
         self.assertEqual(page.links.count(home), 1)
+        index = "https://language-index.parkerhunt.me/"
+        index_links = (index, index + "development/")
+        for link in index_links:
+            self.assertEqual(page.links.count(link), 1, link)
         for link in page.links:
             if link.startswith("#"):
                 self.assertIn(link[1:], page.ids)
@@ -2908,8 +2912,8 @@ class Pilot(unittest.TestCase):
                 self.assertIn('href="#header"', Path("docs/web/index.html").read_text())
             elif link == home:
                 self.assertIn(f'<link rel="canonical" href="{home}">', Path("docs/index.html").read_text())
-            elif link == "https://language-index.parkerhunt.me/":
-                self.assertEqual(page.links.count(link), 1)
+            elif link in index_links:
+                continue
             elif link.startswith(raw):
                 self.assertTrue(Path(link.removeprefix(raw).split("#")[0]).is_file(), link)
             elif link.startswith(repo):
