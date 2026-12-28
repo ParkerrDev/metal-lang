@@ -82,7 +82,7 @@ if (typeof document !== "undefined") (() => {
     intro.append(el("strong", n), " · ", notes[n] || (data.notes || {})[n] || skipped || ["", "Matched implementation", "Separate studies only",
       "No verified implementation in the published studies. No score."][category(n)]);
     links.replaceChildren(intro);
-    if (category(n) === 1) links.append(link("Overall leaderboard", "leaderboard.html?focus=" + encodeURIComponent(matchedEntry(n)) + "#matched"));
+    if (category(n) === 1) links.append(link("CLI leaderboard", "leaderboard.html?focus=" + encodeURIComponent(matchedEntry(n)) + "#matched"));
     for (const [suite,[task,metric]] of Object.entries(data.groups[n])) {
       const params = new URLSearchParams({suite,task,metric,entry:n});
       links.append(link(suite, "?" + params + "#benchmarks"));

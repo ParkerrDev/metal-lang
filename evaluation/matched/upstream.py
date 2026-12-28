@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -232,10 +233,14 @@ def renamed(version, old, new):
 
 def survey(names=None):
     def safe(name):
-        try:
-            return look(name)
-        except Exception as error:
-            return dict(name=name, state="error", old="", new="", rev=None, tag=None, why=f"{type(error).__name__}: {error}")
+        for delay in (0, 2, 8):
+            time.sleep(delay)
+            try:
+                return look(name)
+            except Exception as error:
+                if delay < 8 and isinstance(error, (OSError, subprocess.SubprocessError)):
+                    continue
+                return dict(name=name, state="error", old="", new="", rev=None, tag=None, why=f"{type(error).__name__}: {error}")
 
     with ThreadPoolExecutor(12) as pool:
         return list(pool.map(safe, names or RULES))
